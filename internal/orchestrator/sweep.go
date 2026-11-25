@@ -2,6 +2,7 @@ package orchestrator
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"strings"
@@ -102,10 +103,12 @@ func (o *Orchestrator) sweepOnce(ctx context.Context) {
 }
 
 // reportAbandoned gives up on an Operation that started and never
-// reported. Its check stays in progress and its Lock stays held, as they
-// were: the Runner may still be executing, and nothing here knows what it
-// changed. Only the record goes, and the Project is completed in its
-// trigger so the comment is not held back any longer.
+// reported. Its check stays in progress and its Lock stays held in the
+// state it was in: the Runner may still be executing, and nothing here
+// knows what it changed. The Operation stops running under the Lock (which
+// releases it when a close is waiting on it), then the record goes, and
+// the Project is completed in its trigger so the comment is not held back
+// any longer.
 func (o *Orchestrator) reportAbandoned(ctx context.Context, operationID string, rec *OperationRecord) {
 	slog.WarnContext(ctx, "operation abandoned: no result within the abandonment window",
 		"operation_id", operationID,
@@ -114,6 +117,15 @@ func (o *Orchestrator) reportAbandoned(ctx context.Context, operationID string, 
 		"pr_number", rec.PRNumber,
 		"operation", rec.Operation,
 	)
+	locked := true
+	switch tr, err := o.locks.EndOperation(ctx, rec.ProjectKey, rec.PRNumber, operationID); {
+	case errors.Is(err, lock.ErrNotRunningOperation):
+		slog.WarnContext(ctx, "ending an abandoned operation that is not running", "operation_id", operationID, "error", err)
+	case err != nil:
+		slog.ErrorContext(ctx, "ending abandoned operation", "operation_id", operationID, "error", err)
+	case tr.Released:
+		locked = false
+	}
 	if err := o.records.Delete(ctx, operationID); err != nil {
 		slog.ErrorContext(ctx, "deleting abandoned operation record", "operation_id", operationID, "error", err)
 	}
@@ -123,7 +135,7 @@ func (o *Orchestrator) reportAbandoned(ctx context.Context, operationID string, 
 		Operation:   rec.Operation,
 		Success:     false,
 		Output:      abandonedOutput,
-		Locked:      true,
+		Locked:      locked,
 	})
 }
 
@@ -234,7 +246,10 @@ func (o *Orchestrator) finalizeSwept(ctx context.Context, operationID string, re
 		Locked: true,
 	}
 
-	switch tr, err := o.locks.Apply(ctx, rec.ProjectKey, rec.PRNumber, ev, nil); {
+	switch tr, err := o.locks.Apply(ctx, rec.ProjectKey, rec.PRNumber, operationID, ev, nil); {
+	case errors.Is(err, lock.ErrNotRunningOperation):
+		// Another Operation was admitted over this one: nothing changed.
+		slog.WarnContext(ctx, "lock event from a swept operation that is not running", "operation_id", operationID, "event", string(ev), "error", err)
 	case err != nil:
 		slog.ErrorContext(ctx, "applying lock event for swept operation", "operation_id", operationID, "event", string(ev), "error", err)
 	case tr.Released:

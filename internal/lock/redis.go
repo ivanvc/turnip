@@ -12,14 +12,28 @@ import (
 	"github.com/redis/go-redis/v9"
 )
 
-// RedisLockManager is a LockManager backed by Redis/Valkey.
-type RedisLockManager struct {
-	client *redis.Client
+// Records is the whole of what the lock manager knows about Operation
+// Records: the key an Operation's id maps to, and how long the record
+// written on admission lives. An Operation counts as running only while
+// its record exists.
+type Records struct {
+	Key func(operationID string) string
+	TTL time.Duration
 }
 
-// NewRedisLockManager constructs a RedisLockManager using client.
-func NewRedisLockManager(client *redis.Client) *RedisLockManager {
-	return &RedisLockManager{client: client}
+// RedisLockManager is a LockManager backed by Redis/Valkey.
+//
+// Redis is one instance, never a cluster, so one script may write both a
+// Lock and an Operation Record.
+type RedisLockManager struct {
+	client  *redis.Client
+	records Records
+}
+
+// NewRedisLockManager constructs a RedisLockManager using client, writing
+// and checking Operation Records as records says.
+func NewRedisLockManager(client *redis.Client, records Records) *RedisLockManager {
+	return &RedisLockManager{client: client, records: records}
 }
 
 var _ LockManager = (*RedisLockManager)(nil)
@@ -28,234 +42,328 @@ func lockKey(projectKey string) string {
 	return "lock:" + projectKey
 }
 
-// maxStateAttempts bounds the compare-and-swap loop. A retry happens only
-// when another Operation moved the same Lock between this one's read and
-// its write, which is rare and cannot repeat indefinitely without a
-// competing writer also making progress.
+// maxStateAttempts bounds the compare-and-set loop. A retry happens only
+// when another writer moved the same Lock between this one's read and its
+// write, which is rare and cannot repeat indefinitely without a competing
+// writer also making progress.
 const maxStateAttempts = 5
 
-// ErrLockContended reports that the state moved under a caller repeatedly.
-var ErrLockContended = errors.New("lock: state changed under the caller too many times")
+// view is a Lock as one read found it. data is nil when there is no Lock;
+// live is its running Operation when that Operation's record exists.
+type view struct {
+	raw  string
+	data *LockData
+	live *RunningOperation
+}
 
-func (m *RedisLockManager) AcquireForPlan(ctx context.Context, projectKey string, prNumber int, pullRequestURL, lockedBy string) (bool, Transition, error) {
+func (v view) status() LockStatus {
+	if v.data == nil {
+		return LockStatus{Locked: false}
+	}
+	return statusOf(*v.data, v.live)
+}
+
+func statusOf(d LockData, live *RunningOperation) LockStatus {
+	return LockStatus{
+		Locked:      true,
+		PRNumber:    d.PRNumber,
+		LockedAt:    d.LockedAt,
+		LockedBy:    d.LockedBy,
+		PlanSummary: d.PlanSummary,
+		State:       d.DecodedState(),
+		Running:     live,
+	}
+}
+
+func (m *RedisLockManager) AcquireForPlan(ctx context.Context, projectKey string, prNumber int, lockedBy string, a Admission) (AdmitResult, error) {
 	for range maxStateAttempts {
-		data, err := m.getLockData(ctx, projectKey)
+		v, ok, err := m.read(ctx, projectKey)
 		if err != nil {
-			return false, Transition{}, err
+			return AdmitResult{}, err
+		}
+		if !ok {
+			continue
 		}
 
-		if data == nil {
-			created, err := m.createLock(ctx, projectKey, prNumber, pullRequestURL, lockedBy)
-			if err != nil {
-				return false, Transition{}, err
+		if v.data == nil {
+			running := a.Running
+			next := LockData{
+				PRNumber: prNumber,
+				LockedAt: time.Now(),
+				LockedBy: lockedBy,
+				State:    StatePlanning,
+				Running:  &running,
 			}
-			if created {
-				return true, Transition{To: StatePlanning}, nil
+			written, err := m.compareAndSet(ctx, projectKey, "", &next, &a)
+			if err != nil {
+				return AdmitResult{}, err
+			}
+			if written {
+				return AdmitResult{Admitted: true, Transition: Transition{To: StatePlanning}}, nil
 			}
 			// Someone created it between the read and the write. Re-read
 			// rather than assume whose it is.
 			continue
 		}
 
-		if data.PRNumber != prNumber {
-			return false, Transition{}, nil
+		if v.data.PRNumber != prNumber {
+			return AdmitResult{HeldBy: v.data.PRNumber}, nil
+		}
+		if v.live != nil {
+			return AdmitResult{Running: v.live}, nil
 		}
 
-		from := data.DecodedState()
-		tr, ok := ApplyEvent(from, EventPlanDispatched)
-		if !ok {
-			return true, tr, nil
+		from := v.data.DecodedState()
+		tr, expected := ApplyEvent(from, EventPlanDispatched)
+		next := *v.data
+		// A combination the table does not expect leaves the state as it
+		// is. Otherwise the state is written from the transition, which
+		// also gives a Lock written before states existed an explicit one.
+		if expected {
+			next.State = tr.To
 		}
-		// Planning and PlanStale dispatch to themselves, so a Lock already
-		// written with that state needs no write at all. The comparison is
-		// against the *stored* value rather than the decoded one, so a Lock
-		// written before states existed is upgraded to an explicit state
-		// here instead of being left to decode forever.
-		if tr.To == from && data.State == from {
-			return true, tr, nil
-		}
-
-		updated := *data
-		updated.State = tr.To
-		code, err := m.mutate(ctx, projectKey, prNumber, data.State, "set", &updated)
+		running := a.Running
+		next.Running = &running
+		written, err := m.compareAndSet(ctx, projectKey, v.raw, &next, &a)
 		if err != nil {
-			return false, Transition{}, err
+			return AdmitResult{}, err
 		}
-		switch code {
-		case 1:
-			return true, tr, nil
-		case 0:
-			continue
-		case -1:
-			return false, Transition{}, nil
-		default:
-			continue
+		if written {
+			return AdmitResult{Admitted: true, Transition: tr}, nil
 		}
 	}
 
-	return false, Transition{}, fmt.Errorf("lock: acquiring for plan on %q (PR #%d): %w", projectKey, prNumber, ErrLockContended)
+	return AdmitResult{}, fmt.Errorf("lock: acquiring for plan on %q (PR #%d): %w", projectKey, prNumber, ErrLockContended)
 }
 
-func (m *RedisLockManager) Apply(ctx context.Context, projectKey string, prNumber int, ev Event, plan *PlanRecord) (Transition, error) {
+func (m *RedisLockManager) Snapshot(ctx context.Context, projectKey string) (*Snapshot, error) {
+	v, err := m.readSettled(ctx, projectKey)
+	if err != nil {
+		return nil, err
+	}
+	if v.data == nil {
+		return nil, nil
+	}
+	return &Snapshot{
+		Status:         v.status(),
+		Plan:           v.data.planRecord(),
+		Running:        v.live,
+		ReleasePending: v.data.ReleasePending,
+		data:           *v.data,
+		raw:            v.raw,
+	}, nil
+}
+
+func (m *RedisLockManager) AdmitMutating(ctx context.Context, projectKey string, prNumber int, s *Snapshot, a Admission) (AdmitResult, error) {
+	// The caller decided from s already; these re-check it so that a
+	// caller that skipped a condition cannot admit past it.
+	switch {
+	case s == nil:
+		return AdmitResult{}, nil
+	case s.data.PRNumber != prNumber:
+		return AdmitResult{HeldBy: s.data.PRNumber}, nil
+	case s.Running != nil:
+		return AdmitResult{Running: s.Running}, nil
+	case s.Status.State != StatePlanReady || s.Plan == nil:
+		return AdmitResult{}, nil
+	}
+
+	next := s.data
+	running := a.Running
+	next.Running = &running
+	written, err := m.compareAndSet(ctx, projectKey, s.raw, &next, &a)
+	if err != nil {
+		return AdmitResult{}, err
+	}
+	if !written {
+		return AdmitResult{}, fmt.Errorf("lock: admitting %s on %q (PR #%d): %w", a.Running.Operation, projectKey, prNumber, ErrLockMoved)
+	}
+	return AdmitResult{Admitted: true}, nil
+}
+
+func (m *RedisLockManager) Apply(ctx context.Context, projectKey string, prNumber int, operationID string, ev Event, plan *PlanRecord) (Transition, error) {
 	for range maxStateAttempts {
-		data, err := m.getLockData(ctx, projectKey)
+		v, ok, err := m.read(ctx, projectKey)
 		if err != nil {
 			return Transition{}, err
+		}
+		if !ok {
+			continue
 		}
 		// An event for a Lock that no longer exists is a no-op, not a
-		// failure: closing a pull request mid-apply deletes it, and the
-		// Operation's own result still has to reach the reader.
-		if data == nil {
+		// failure: an unlock or a pending release may have deleted it, and
+		// the Operation's own result still has to reach the reader.
+		if v.data == nil {
 			return Transition{}, nil
 		}
-		if data.PRNumber != prNumber {
+		if v.data.PRNumber != prNumber {
 			return Transition{}, fmt.Errorf("lock: applying %q to %q (PR #%d): %w", ev, projectKey, prNumber, ErrLockedByOtherPR)
 		}
-
-		from := data.DecodedState()
-		tr, ok := ApplyEvent(from, ev)
-		if !ok {
-			// Not a combination the table expects — reachable only by a
-			// race, where a result arrives for an Operation the Lock has
-			// already moved past. Change nothing rather than guess.
-			return tr, nil
+		if !runs(v.data, operationID) {
+			return Transition{}, fmt.Errorf("lock: applying %q from operation %s to %q (PR #%d): %w", ev, operationID, projectKey, prNumber, ErrNotRunningOperation)
 		}
 
-		op, updated := "del", (*LockData)(nil)
-		if !tr.Released {
-			next := *data
-			next.State = tr.To
-			if plan != nil {
-				next.PlanArgs = plan.Args
-				next.PlanData = plan.Data
-				next.PlanSummary = plan.Summary
-				next.PlanUnreported = plan.Unreported
-				next.PlanImageDigest = plan.ImageDigest
+		from := v.data.DecodedState()
+		var tr Transition
+		var next *LockData
+		if v.data.ReleasePending {
+			// A close is waiting on this Operation: its end releases the
+			// Lock, whatever it reports.
+			tr = Transition{From: from, Released: true}
+		} else {
+			var expected bool
+			tr, expected = ApplyEvent(from, ev)
+			if !tr.Released {
+				n := *v.data
+				n.Running = nil
+				// Not a combination the table expects: change the state
+				// not at all rather than guess, but the Operation has still
+				// ended, so it stops running.
+				if expected {
+					n.State = tr.To
+					if plan != nil {
+						n.PlanArgs = plan.Args
+						n.PlanData = plan.Data
+						n.PlanSummary = plan.Summary
+						n.PlanUnreported = plan.Unreported
+						n.PlanImageDigest = plan.ImageDigest
+						n.PlanCommit = plan.Commit
+						n.PlanBaseCommit = plan.BaseCommit
+					}
+				}
+				next = &n
 			}
-			op, updated = "set", &next
 		}
 
-		code, err := m.mutate(ctx, projectKey, prNumber, data.State, op, updated)
+		written, err := m.compareAndSet(ctx, projectKey, v.raw, next, nil)
 		if err != nil {
 			return Transition{}, err
 		}
-		switch code {
-		case 1:
+		if written {
 			return tr, nil
-		case 0:
-			return Transition{}, nil
-		case -1:
-			return Transition{}, fmt.Errorf("lock: applying %q to %q (PR #%d): %w", ev, projectKey, prNumber, ErrLockedByOtherPR)
-		default:
-			continue
 		}
 	}
 
 	return Transition{}, fmt.Errorf("lock: applying %q to %q (PR #%d): %w", ev, projectKey, prNumber, ErrLockContended)
 }
 
-// createLock writes a Lock only when the key is absent. SET NX remains the
-// primitive that decides who holds a Lock; the state machine adds a field
-// to the value it guards, never a second way to decide ownership.
-func (m *RedisLockManager) createLock(ctx context.Context, projectKey string, prNumber int, pullRequestURL, lockedBy string) (bool, error) {
-	data := LockData{
-		PRNumber:       prNumber,
-		PullRequestURL: pullRequestURL,
-		LockedAt:       time.Now(),
-		LockedBy:       lockedBy,
-		State:          StatePlanning,
-	}
-	payload, err := json.Marshal(data)
-	if err != nil {
-		return false, fmt.Errorf("lock: marshaling new lock data for %q: %w", projectKey, err)
-	}
-
-	created, err := m.client.SetNX(ctx, lockKey(projectKey), payload, 0).Result()
-	if err != nil {
-		return false, fmt.Errorf("lock: creating lock for %q: %w", projectKey, err)
-	}
-
-	return created, nil
-}
-
-// mutate runs the state-guarded mutation and returns the script's raw
-// code, so the caller can tell "the state moved" from "a different PR
-// holds it" and retry only the former.
-func (m *RedisLockManager) mutate(ctx context.Context, projectKey string, prNumber int, expected LockState, op string, data *LockData) (int64, error) {
-	var payload []byte
-	if data != nil {
-		var err error
-		payload, err = json.Marshal(data)
+func (m *RedisLockManager) EndOperation(ctx context.Context, projectKey string, prNumber int, operationID string) (Transition, error) {
+	for range maxStateAttempts {
+		v, ok, err := m.read(ctx, projectKey)
 		if err != nil {
-			return 0, fmt.Errorf("lock: marshaling lock data for %q: %w", projectKey, err)
+			return Transition{}, err
+		}
+		if !ok {
+			continue
+		}
+		if v.data == nil {
+			return Transition{}, nil
+		}
+		if v.data.PRNumber != prNumber {
+			return Transition{}, fmt.Errorf("lock: ending operation %s on %q (PR #%d): %w", operationID, projectKey, prNumber, ErrLockedByOtherPR)
+		}
+		if !runs(v.data, operationID) {
+			return Transition{}, fmt.Errorf("lock: ending operation %s on %q (PR #%d): %w", operationID, projectKey, prNumber, ErrNotRunningOperation)
+		}
+
+		var tr Transition
+		var next *LockData
+		if v.data.ReleasePending {
+			tr = Transition{From: v.data.DecodedState(), Released: true}
+		} else {
+			n := *v.data
+			n.Running = nil
+			next = &n
+		}
+
+		written, err := m.compareAndSet(ctx, projectKey, v.raw, next, nil)
+		if err != nil {
+			return Transition{}, err
+		}
+		if written {
+			return tr, nil
 		}
 	}
 
-	res, err := m.client.Eval(ctx, compareStateAndMutateScript, []string{lockKey(projectKey)},
-		strconv.Itoa(prNumber), string(expected), op, payload).Result()
-	if err != nil {
-		return 0, fmt.Errorf("lock: mutating lock for %q (PR #%d): %w", projectKey, prNumber, err)
-	}
-
-	return toInt64(res), nil
+	return Transition{}, fmt.Errorf("lock: ending operation %s on %q (PR #%d): %w", operationID, projectKey, prNumber, ErrLockContended)
 }
 
-func (m *RedisLockManager) GetPlan(ctx context.Context, projectKey string, prNumber int) (PlanRecord, error) {
-	data, err := m.getLockData(ctx, projectKey)
-	if err != nil {
-		return PlanRecord{}, err
-	}
-	if data == nil {
-		return PlanRecord{}, fmt.Errorf("lock: getting plan for %q (PR #%d): %w", projectKey, prNumber, ErrNoLock)
-	}
-	if data.PRNumber != prNumber {
-		return PlanRecord{}, fmt.Errorf("lock: getting plan for %q (PR #%d): %w", projectKey, prNumber, ErrLockedByOtherPR)
-	}
-	// Keyed on the state, not on the artifact's length. Keying this off
-	// len(PlanData) is what made a Helmfile apply unreachable: its plan
-	// legitimately produces no bytes, so every apply was refused as though
-	// no plan had ever run. The state also answers the question the old
-	// has_plan flag could not — whether the recorded plan is still true.
-	if data.DecodedState() != StatePlanReady {
-		return PlanRecord{}, fmt.Errorf("lock: getting plan for %q (PR #%d): %w", projectKey, prNumber, ErrNoPlan)
+func (m *RedisLockManager) Unlock(ctx context.Context, projectKey string, prNumber int) (Transition, *RunningOperation, error) {
+	return m.release(ctx, projectKey, prNumber, EventUnlocked)
+}
+
+func (m *RedisLockManager) ReleaseOnClose(ctx context.Context, projectKey string, prNumber int) (Transition, *RunningOperation, error) {
+	return m.release(ctx, projectKey, prNumber, EventPullRequestClosed)
+}
+
+// release deletes prNumber's Lock through the table's ev edge. While an
+// Operation runs under it, an unlock writes nothing and a close leaves
+// the release pending for that Operation's end; either way the running
+// Operation is returned for the caller to name.
+func (m *RedisLockManager) release(ctx context.Context, projectKey string, prNumber int, ev Event) (Transition, *RunningOperation, error) {
+	for range maxStateAttempts {
+		v, ok, err := m.read(ctx, projectKey)
+		if err != nil {
+			return Transition{}, nil, err
+		}
+		if !ok {
+			continue
+		}
+		if v.data == nil {
+			return Transition{}, nil, nil
+		}
+		if v.data.PRNumber != prNumber {
+			return Transition{}, nil, fmt.Errorf("lock: applying %q to %q (PR #%d): %w", ev, projectKey, prNumber, ErrLockedByOtherPR)
+		}
+
+		if v.live != nil {
+			if ev != EventPullRequestClosed || v.data.ReleasePending {
+				return Transition{}, v.live, nil
+			}
+			next := *v.data
+			next.ReleasePending = true
+			written, err := m.compareAndSet(ctx, projectKey, v.raw, &next, nil)
+			if err != nil {
+				return Transition{}, nil, err
+			}
+			if written {
+				return Transition{}, v.live, nil
+			}
+			continue
+		}
+
+		// Unlock and close release from every state, and take the table's
+		// path anyway, so the table stays the whole story.
+		tr, _ := ApplyEvent(v.data.DecodedState(), ev)
+		if !tr.Released {
+			return tr, nil, nil
+		}
+		written, err := m.compareAndSet(ctx, projectKey, v.raw, nil, nil)
+		if err != nil {
+			return Transition{}, nil, err
+		}
+		if written {
+			return tr, nil, nil
+		}
 	}
 
-	return PlanRecord{
-		Data:        data.PlanData,
-		Args:        data.PlanArgs,
-		Summary:     data.PlanSummary,
-		Unreported:  data.PlanUnreported,
-		ImageDigest: data.PlanImageDigest,
-	}, nil
+	return Transition{}, nil, fmt.Errorf("lock: applying %q to %q (PR #%d): %w", ev, projectKey, prNumber, ErrLockContended)
+}
+
+// runs reports whether operationID is the Lock's running Operation. Its
+// record's existence is not consulted: an Operation whose record expired
+// is still the one the Lock names until another is admitted over it.
+func runs(d *LockData, operationID string) bool {
+	return d.Running != nil && d.Running.ID == operationID
 }
 
 func (m *RedisLockManager) GetLockStatus(ctx context.Context, projectKey string) (*LockStatus, error) {
-	data, err := m.getLockData(ctx, projectKey)
+	v, err := m.readSettled(ctx, projectKey)
 	if err != nil {
 		return nil, err
 	}
-	if data == nil {
-		return &LockStatus{Locked: false}, nil
-	}
-
-	return &LockStatus{
-		Locked:         true,
-		PRNumber:       data.PRNumber,
-		PullRequestURL: data.PullRequestURL,
-		LockedAt:       data.LockedAt,
-		LockedBy:       data.LockedBy,
-		PlanSummary:    data.PlanSummary,
-		State:          data.DecodedState(),
-	}, nil
-}
-
-func (m *RedisLockManager) IsLockedByPR(ctx context.Context, projectKey string, prNumber int) (bool, error) {
-	status, err := m.GetLockStatus(ctx, projectKey)
-	if err != nil {
-		return false, err
-	}
-
-	return status.Locked && status.PRNumber == prNumber, nil
+	status := v.status()
+	return &status, nil
 }
 
 // listBatchSize is how many keys one SCAN step hints at and how many
@@ -267,7 +375,8 @@ const listBatchSize = 100
 var globEscaper = strings.NewReplacer(`\`, `\\`, "*", `\*`, "?", `\?`, "[", `\[`, "]", `\]`)
 
 // ListLocks scans for lock:<keyPrefix>* and reads the matches in batches.
-// A key released between the scan and the read is skipped.
+// A key released between the scan and the read is skipped, as is a
+// pending release whose Operation is gone, which is deleted on the way.
 func (m *RedisLockManager) ListLocks(ctx context.Context, keyPrefix string) ([]ListedLock, error) {
 	pattern := lockKey(globEscaper.Replace(keyPrefix)) + "*"
 
@@ -302,44 +411,146 @@ func (m *RedisLockManager) ListLocks(ctx context.Context, keyPrefix string) ([]L
 				return nil, fmt.Errorf("lock: reading %q: unexpected value type %T", batch[i], v)
 			}
 			projectKey := strings.TrimPrefix(batch[i], "lock:")
-			var data LockData
-			if err := json.Unmarshal([]byte(raw), &data); err != nil {
-				return nil, fmt.Errorf("lock: decoding lock for %q: %w", projectKey, err)
+			lv, settled, err := m.interpret(ctx, projectKey, raw)
+			if err != nil {
+				return nil, err
 			}
-			out = append(out, ListedLock{ProjectKey: projectKey, Status: LockStatus{
-				Locked:         true,
-				PRNumber:       data.PRNumber,
-				PullRequestURL: data.PullRequestURL,
-				LockedAt:       data.LockedAt,
-				LockedBy:       data.LockedBy,
-				PlanSummary:    data.PlanSummary,
-				State:          data.DecodedState(),
-			}})
+			if !settled {
+				if lv, err = m.readSettled(ctx, projectKey); err != nil {
+					return nil, err
+				}
+			}
+			// A pending release interpret deleted, or a Lock released
+			// since the scan.
+			if lv.data == nil {
+				continue
+			}
+			out = append(out, ListedLock{ProjectKey: projectKey, Status: lv.status()})
 		}
 	}
 	return out, nil
 }
 
-// getLockData fetches and decodes the raw Lock at projectKey, returning
-// (nil, nil) when no Lock exists.
-func (m *RedisLockManager) getLockData(ctx context.Context, projectKey string) (*LockData, error) {
-	raw, err := m.client.Get(ctx, lockKey(projectKey)).Bytes()
+// read fetches the Lock at projectKey and interprets it. ok is false when
+// deleting a pending release found the Lock moved, and the caller should
+// read again.
+func (m *RedisLockManager) read(ctx context.Context, projectKey string) (view, bool, error) {
+	raw, err := m.client.Get(ctx, lockKey(projectKey)).Result()
 	if errors.Is(err, redis.Nil) {
-		return nil, nil
+		return view{}, true, nil
 	}
 	if err != nil {
-		return nil, fmt.Errorf("lock: reading lock for %q: %w", projectKey, err)
+		return view{}, false, fmt.Errorf("lock: reading lock for %q: %w", projectKey, err)
 	}
-
-	var data LockData
-	if err := json.Unmarshal(raw, &data); err != nil {
-		return nil, fmt.Errorf("lock: decoding lock for %q: %w", projectKey, err)
-	}
-
-	return &data, nil
+	return m.interpret(ctx, projectKey, raw)
 }
 
-func toInt64(v any) int64 {
-	n, _ := v.(int64)
-	return n
+// readSettled is read retried until it settles, for a caller with no
+// write of its own to loop around.
+func (m *RedisLockManager) readSettled(ctx context.Context, projectKey string) (view, error) {
+	for range maxStateAttempts {
+		v, ok, err := m.read(ctx, projectKey)
+		if err != nil {
+			return view{}, err
+		}
+		if ok {
+			return v, nil
+		}
+	}
+	return view{}, fmt.Errorf("lock: reading lock for %q: %w", projectKey, ErrLockContended)
+}
+
+// interpret decodes raw and checks whether its running Operation is live.
+//
+// Liveness is the record's existence, checked here rather than inside the
+// compare-and-set: records are written only on admission, under a fresh
+// id, so one found gone stays gone, and the compare-and-set still guards
+// the value whatever this read concluded.
+//
+// A pending release whose Operation is no longer live is deleted here, by
+// whichever reader finds it, as that Operation's end would have; the Lock
+// then reads as absent. ok is false when that delete lost to another
+// writer.
+func (m *RedisLockManager) interpret(ctx context.Context, projectKey, raw string) (view, bool, error) {
+	var data LockData
+	if err := json.Unmarshal([]byte(raw), &data); err != nil {
+		return view{}, false, fmt.Errorf("lock: decoding lock for %q: %w", projectKey, err)
+	}
+
+	var live *RunningOperation
+	if data.Running != nil {
+		n, err := m.client.Exists(ctx, m.records.Key(data.Running.ID)).Result()
+		if err != nil {
+			return view{}, false, fmt.Errorf("lock: checking operation %s on %q: %w", data.Running.ID, projectKey, err)
+		}
+		if n > 0 {
+			running := *data.Running
+			live = &running
+		}
+	}
+
+	if data.ReleasePending && live == nil {
+		written, err := m.compareAndSet(ctx, projectKey, raw, nil, nil)
+		if err != nil {
+			return view{}, false, err
+		}
+		return view{}, written, nil
+	}
+
+	return view{raw: raw, data: &data, live: live}, true, nil
+}
+
+// compareAndSet writes next (nil deletes the Lock) only if the Lock still
+// holds raw ("" for absent), and with a, writes its Operation Record in
+// the same script. It reports whether it wrote.
+func (m *RedisLockManager) compareAndSet(ctx context.Context, projectKey, raw string, next *LockData, a *Admission) (bool, error) {
+	var payload []byte
+	if next != nil {
+		var err error
+		payload, err = json.Marshal(next)
+		if err != nil {
+			return false, fmt.Errorf("lock: marshaling lock data for %q: %w", projectKey, err)
+		}
+	}
+
+	keys := []string{lockKey(projectKey)}
+	args := []any{raw, payload}
+	if a != nil {
+		if a.Running.ID == "" {
+			return false, fmt.Errorf("lock: admitting on %q: the operation has no id", projectKey)
+		}
+		keys = append(keys, m.records.Key(a.Running.ID))
+		args = append(args, a.Record, strconv.FormatInt(m.records.TTL.Milliseconds(), 10))
+	}
+
+	res, err := m.client.Eval(ctx, compareAndSetScript, keys, args...).Result()
+	if n, _ := res.(int64); err == nil && n == 1 {
+		return true, nil
+	}
+	// A 0 or an error may still mean this write landed: the client retries
+	// a command whose reply was lost, and the retry then finds the value
+	// its own first run wrote. So the Lock is read once more, and holding
+	// exactly what this caller meant to write (or nothing, for a delete)
+	// counts as written. An admission's value names its own Operation, so
+	// no other writer leaves those bytes.
+	if landed, lerr := m.landed(ctx, projectKey, payload); lerr == nil && landed {
+		return true, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("lock: writing lock for %q: %w", projectKey, err)
+	}
+	return false, nil
+}
+
+// landed reports whether the Lock now holds payload, or is absent when
+// payload is nil.
+func (m *RedisLockManager) landed(ctx context.Context, projectKey string, payload []byte) (bool, error) {
+	current, err := m.client.Get(ctx, lockKey(projectKey)).Result()
+	if errors.Is(err, redis.Nil) {
+		return payload == nil, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return payload != nil && current == string(payload), nil
 }

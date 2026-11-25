@@ -89,7 +89,7 @@ func run(cfg orchestrator.Config, plugins orchestrator.PluginRegistry) error {
 
 	orch := orchestrator.New(
 		appAuth,
-		lock.NewRedisLockManager(redisClient),
+		lock.NewRedisLockManager(redisClient, lock.Records{Key: orchestrator.OperationKey, TTL: orchestrator.OperationTTL}),
 		jobs.NewClient(clientset, runnerNamespace),
 		plugins,
 		cfg.Catalog,

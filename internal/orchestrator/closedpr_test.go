@@ -32,7 +32,7 @@ func closedPR() *github.PullRequest {
 func TestHandleIssueComment_ClosedPullRequestIsRefused(t *testing.T) {
 	var acquired int
 	locks := &fakeLockManager{
-		acquireForPlanFunc: func(ctx context.Context, projectKey string, prNumber int, url, lockedBy string) (bool, lock.Transition, error) {
+		acquireForPlanFunc: func(ctx context.Context, projectKey string, prNumber int, lockedBy string) (bool, lock.Transition, error) {
 			acquired++
 			return true, lock.Transition{}, nil
 		},

@@ -66,6 +66,11 @@ func (c *haFakeClient) GetFile(ctx context.Context, owner, repo, path, ref strin
 	return c.turnipYAML, nil
 }
 
+// GetBranchHead answers the base branch's tip a plan merges.
+func (c *haFakeClient) GetBranchHead(context.Context, string, string, string) (string, error) {
+	return testBaseSHA, nil
+}
+
 func (c *haFakeClient) GetModifiedFiles(ctx context.Context, owner, repo string, prNumber int) ([]string, error) {
 	return []string{"a/values.yaml"}, nil
 }
@@ -133,7 +138,7 @@ func newHAOrchestrator(t *testing.T, addr string, client github.GitHubClient) *O
 	t.Cleanup(func() { _ = redisClient.Close() })
 
 	return &Orchestrator{
-		locks:              lock.NewRedisLockManager(redisClient),
+		locks:              lock.NewRedisLockManager(redisClient, testRecords),
 		plugins:            testRegistry(),
 		catalog:            testCatalog(),
 		records:            newRecordStore(redisClient),
@@ -307,6 +312,7 @@ func haOperation(t *testing.T, o *Orchestrator, owner, project, operation string
 		Repo:          "repo",
 		PRNumber:      1,
 		HeadSHA:       "sha",
+		Commit:        "sha",
 		Operation:     operation,
 		StartDeadline: time.Now().Add(5 * time.Minute).Unix(),
 		CreatedAt:     time.Now(),

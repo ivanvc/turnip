@@ -35,6 +35,12 @@ type fakeRequirementsClient struct {
 	reviewCalls int
 }
 
+// GetBranchHead is never asked by the Requirement_Set; it answers the
+// base branch's tip as every other fake does.
+func (f *fakeRequirementsClient) GetBranchHead(context.Context, string, string, string) (string, error) {
+	return testBaseSHA, nil
+}
+
 func (f *fakeRequirementsClient) ListReviews(ctx context.Context, owner, repo string, prNumber int) ([]github.Review, error) {
 	f.reviewCalls++
 	return f.reviews, f.reviewsErr

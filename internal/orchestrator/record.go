@@ -3,6 +3,7 @@ package orchestrator
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"time"
 
@@ -11,12 +12,12 @@ import (
 	"github.com/ivanvc/turnip/internal/config"
 )
 
-// operationTTL is a leak-prevention safety net, not a correctness
+// OperationTTL is a leak-prevention safety net, not a correctness
 // mechanism: an Operation Record is deleted explicitly once finalized
 // (result.go, sweep.go); this only guards against a Server crash between
 // finalizing and deleting. It is an hour past abandonAfter, so the sweep
 // always finds a started record to abandon before Redis removes it.
-const operationTTL = 25 * time.Hour
+const OperationTTL = 25 * time.Hour
 
 // abandonAfter is how long after dispatch the sweep gives up on an
 // Operation that started but never reported a result.
@@ -35,13 +36,20 @@ type OperationRecord struct {
 	// webhook. It names the repository's Secret
 	// (jobs.RepositorySecretName), so the sweep's start-timeout hint names
 	// the same Secret the Pod mounts from.
-	RepositoryID   int64    `json:"repository_id"`
-	InstallationID int64    `json:"installation_id"`
-	PRNumber       int      `json:"pr_number"`
-	PRURL          string   `json:"pr_url"`
-	HeadSHA        string   `json:"head_sha"`
-	Operation      string   `json:"operation"`
-	ExtraArgs      []string `json:"extra_args,omitempty"`
+	RepositoryID   int64 `json:"repository_id"`
+	InstallationID int64 `json:"installation_id"`
+	PRNumber       int   `json:"pr_number"`
+	// HeadSHA is the pull request's head when the command was given. Only
+	// the results comment's trailer reads it: the Operation runs at
+	// Commit, with BaseCommit merged in (none when there was no base
+	// branch). A plan's Commit is the head; a mutating Operation's is its
+	// plan's, and so is its BaseCommit. The Job, the check and the Outcome
+	// all read Commit.
+	HeadSHA    string   `json:"head_sha"`
+	Commit     string   `json:"commit"`
+	BaseCommit string   `json:"base_commit,omitempty"`
+	Operation  string   `json:"operation"`
+	ExtraArgs  []string `json:"extra_args,omitempty"`
 	// TokenRepositories is the repository scope this Operation's clone
 	// credential is minted for, resolved at dispatch — when the Project,
 	// the commit and the submodule mode are all in hand — and consumed
@@ -67,7 +75,7 @@ type OperationRecord struct {
 	CreatedAt     time.Time `json:"created_at"`
 }
 
-func operationKey(operationID string) string {
+func OperationKey(operationID string) string {
 	return "operation:" + operationID
 }
 
@@ -83,52 +91,87 @@ func newRecordStore(client *redis.Client) *recordStore {
 	return &recordStore{client: client}
 }
 
-// Create persists rec, setting the leak-prevention TTL.
-func (s *recordStore) Create(ctx context.Context, rec *OperationRecord) error {
-	payload, err := json.Marshal(rec)
-	if err != nil {
-		return fmt.Errorf("orchestrator: marshaling operation record %q: %w", rec.OperationID, err)
-	}
-	if err := s.client.Set(ctx, operationKey(rec.OperationID), payload, operationTTL).Err(); err != nil {
-		return fmt.Errorf("orchestrator: creating operation record %q: %w", rec.OperationID, err)
-	}
-	return nil
-}
-
-// SetJobName records the created Job's name. Single-writer (the goroutine
-// that just created the record, before any concurrent reader could exist)
-// — a plain GET/mutate/SET is safe, no CAS needed.
+// SetJobName records the created Job's name. The record is readable from
+// the moment admission wrote it, so a Runner starting or the sweep may
+// write or delete it meanwhile; mutate compares and sets, and never brings
+// a deleted record back.
 func (s *recordStore) SetJobName(ctx context.Context, operationID, jobName string) error {
 	return s.mutate(ctx, operationID, func(rec *OperationRecord) { rec.JobName = jobName })
 }
 
-// SetCheckRunID records the created check run's ID. Same single-writer
-// reasoning as SetJobName.
-func (s *recordStore) SetCheckRunID(ctx context.Context, operationID string, checkRunID int64) error {
-	return s.mutate(ctx, operationID, func(rec *OperationRecord) { rec.CheckRunID = checkRunID })
+// SetCheckRun records the check run created after admission: its ID, or
+// why it could not be created. Written through mutate, as SetJobName is.
+func (s *recordStore) SetCheckRun(ctx context.Context, operationID string, checkRunID int64, checkRunError string) error {
+	return s.mutate(ctx, operationID, func(rec *OperationRecord) {
+		rec.CheckRunID = checkRunID
+		rec.CheckRunError = checkRunError
+	})
 }
 
 func (s *recordStore) mutate(ctx context.Context, operationID string, fn func(*OperationRecord)) error {
-	rec, err := s.get(ctx, operationID)
-	if err != nil {
-		return err
+	key := OperationKey(operationID)
+	for range recordMutateAttempts {
+		raw, err := s.client.Get(ctx, key).Result()
+		if errors.Is(err, redis.Nil) {
+			return fmt.Errorf("orchestrator: operation record %q not found", operationID)
+		}
+		if err != nil {
+			return fmt.Errorf("orchestrator: reading operation record %q: %w", operationID, err)
+		}
+		var rec OperationRecord
+		if err := json.Unmarshal([]byte(raw), &rec); err != nil {
+			return fmt.Errorf("orchestrator: decoding operation record %q: %w", operationID, err)
+		}
+		fn(&rec)
+		payload, err := json.Marshal(&rec)
+		if err != nil {
+			return fmt.Errorf("orchestrator: marshaling operation record %q: %w", operationID, err)
+		}
+		res, err := s.client.Eval(ctx, mutateRecordScript, []string{key}, raw, payload).Int()
+		if err == nil && res == 1 {
+			return nil
+		}
+		// A lost reply's retry finds this write already made.
+		if current, gerr := s.client.Get(ctx, key).Result(); gerr == nil && current == string(payload) {
+			return nil
+		}
+		switch {
+		case err != nil:
+			return fmt.Errorf("orchestrator: updating operation record %q: %w", operationID, err)
+		case res == -1:
+			return fmt.Errorf("orchestrator: operation record %q not found", operationID)
+		}
+		// Another writer (the Runner starting, a claim) moved the record
+		// between the read and the write: apply fn again to what it holds.
 	}
-	if rec == nil {
-		return fmt.Errorf("orchestrator: operation record %q not found", operationID)
-	}
-	fn(rec)
-	payload, err := json.Marshal(rec)
-	if err != nil {
-		return fmt.Errorf("orchestrator: marshaling operation record %q: %w", operationID, err)
-	}
-	if err := s.client.Set(ctx, operationKey(operationID), payload, redis.KeepTTL).Err(); err != nil {
-		return fmt.Errorf("orchestrator: updating operation record %q: %w", operationID, err)
-	}
-	return nil
+	return fmt.Errorf("orchestrator: updating operation record %q: it kept changing under the update", operationID)
 }
 
+// recordMutateAttempts bounds mutate's compare-and-set loop, as the lock
+// package bounds its own.
+const recordMutateAttempts = 5
+
+// mutateRecordScript writes an Operation Record only if it still holds the
+// value the caller read, keeping its TTL, and never recreates one that is
+// gone: a finalized Operation's record must stay deleted, since whether an
+// Operation is running is read from its record's existence.
+//
+// KEYS[1] = operation:<id>; ARGV[1] = the value read; ARGV[2] = the new one.
+// Returns 1 when written, 0 when the record changed, -1 when it is gone.
+const mutateRecordScript = `
+local current = redis.call('GET', KEYS[1])
+if not current then
+    return -1
+end
+if current ~= ARGV[1] then
+    return 0
+end
+redis.call('SET', KEYS[1], ARGV[2], 'KEEPTTL')
+return 1
+`
+
 func (s *recordStore) get(ctx context.Context, operationID string) (*OperationRecord, error) {
-	raw, err := s.client.Get(ctx, operationKey(operationID)).Bytes()
+	raw, err := s.client.Get(ctx, OperationKey(operationID)).Bytes()
 	if err == redis.Nil {
 		return nil, nil
 	}
@@ -221,7 +264,7 @@ return 1
 // else gets false, so Requirement 2.3's Runner Job Start Latency
 // histogram is observed exactly once per Operation.
 func (s *recordStore) MarkStarted(ctx context.Context, operationID string) (justStarted bool, createdAt time.Time, err error) {
-	res, err := s.client.Eval(ctx, markStartedScript, []string{operationKey(operationID)}).Result()
+	res, err := s.client.Eval(ctx, markStartedScript, []string{OperationKey(operationID)}).Result()
 	if err != nil {
 		return false, time.Time{}, fmt.Errorf("orchestrator: marking operation %q started: %w", operationID, err)
 	}
@@ -276,9 +319,9 @@ func (s *recordStore) ClaimForStopped(ctx context.Context, operationID string) (
 func (s *recordStore) claim(ctx context.Context, operationID, mode string, now time.Time) (*OperationRecord, bool, error) {
 	// Read the record's content before attempting the claim. This is safe
 	// even under a race: every field read here (Project, PR identity,
-	// TriggeredBy, ...) is immutable after Create — only started/finalized
-	// (and JobName/CheckRunID, both set once, before this record is ever
-	// eligible to be claimed) ever change.
+	// TriggeredBy, ...) is immutable once admission writes the record:
+	// only started/finalized (and JobName/CheckRunID, both set once,
+	// before this record is ever eligible to be claimed) ever change.
 	rec, err := s.get(ctx, operationID)
 	if err != nil {
 		return nil, false, err
@@ -291,7 +334,7 @@ func (s *recordStore) claim(ctx context.Context, operationID, mode string, now t
 		return nil, false, nil
 	}
 
-	res, err := s.client.Eval(ctx, claimForFinalizationScript, []string{operationKey(operationID)}, mode, now.Unix()).Result()
+	res, err := s.client.Eval(ctx, claimForFinalizationScript, []string{OperationKey(operationID)}, mode, now.Unix()).Result()
 	if err != nil {
 		return nil, false, fmt.Errorf("orchestrator: claiming operation %q (%s): %w", operationID, mode, err)
 	}
@@ -304,7 +347,7 @@ func (s *recordStore) claim(ctx context.Context, operationID, mode string, now t
 // Delete removes operationID's record, once fully finalized and every
 // follow-up action has been attempted.
 func (s *recordStore) Delete(ctx context.Context, operationID string) error {
-	if err := s.client.Del(ctx, operationKey(operationID)).Err(); err != nil {
+	if err := s.client.Del(ctx, OperationKey(operationID)).Err(); err != nil {
 		return fmt.Errorf("orchestrator: deleting operation record %q: %w", operationID, err)
 	}
 	return nil

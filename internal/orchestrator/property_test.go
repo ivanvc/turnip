@@ -96,13 +96,13 @@ func TestProperty_LockAcquisitionPreventsConcurrentOperations(t *testing.T) {
 		prA := rapid.IntRange(1, 100000).Draw(t, "prA")
 		prB := rapid.IntRange(100001, 200000).Draw(t, "prB")
 
-		locks := lock.NewRedisLockManager(newPropertyRedisClient(t))
+		locks := lock.NewRedisLockManager(newPropertyRedisClient(t), testRecords)
 
-		okA, err := acquireForPlanOK(locks, context.Background(), projectKey, prA, "https://example.com/a", "alice")
+		okA, err := acquireForPlanOK(locks, context.Background(), projectKey, prA, "alice")
 		require.NoError(t, err)
 		require.True(t, okA)
 
-		okB, err := acquireForPlanOK(locks, context.Background(), projectKey, prB, "https://example.com/b", "bob")
+		okB, err := acquireForPlanOK(locks, context.Background(), projectKey, prB, "bob")
 		require.NoError(t, err)
 		require.False(t, okB)
 	})
@@ -111,9 +111,9 @@ func TestProperty_LockAcquisitionPreventsConcurrentOperations(t *testing.T) {
 // acquireForPlanOK drops the Transition, which this property does not
 // examine: it is about who wins a contested Lock, not about what the
 // winner's plan state becomes.
-func acquireForPlanOK(m *lock.RedisLockManager, ctx context.Context, key string, pr int, url, by string) (bool, error) {
-	ok, _, err := m.AcquireForPlan(ctx, key, pr, url, by)
-	return ok, err
+func acquireForPlanOK(m *lock.RedisLockManager, ctx context.Context, key string, pr int, by string) (bool, error) {
+	res, err := m.AcquireForPlan(ctx, key, pr, by, testAdmission("diff"))
+	return res.Admitted, err
 }
 
 // genMatchableProject generates a Project whose whenModified pattern is

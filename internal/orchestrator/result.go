@@ -96,6 +96,14 @@ func (o *Orchestrator) HandleResult(ctx context.Context, operationID string, res
 	if !result.Success && result.ErrorMessage != "" {
 		pr.Output = result.Output + "\n\n" + result.ErrorMessage
 	}
+	// A mutating Operation's trailer names the commit its plan ran at and
+	// the head when the command was given, so a reader can tell when the
+	// apply ran something older than the head. Only a reported result
+	// carries them; a plan runs at the head and says nothing.
+	if p, ok := o.plugins[rec.Project.Tool]; ok && rec.Operation != p.GetPlanOperation() {
+		pr.PlanCommit = rec.Commit
+		pr.HeadCommit = rec.HeadSHA
+	}
 
 	client := o.installationClient(rec.InstallationID)
 
@@ -157,7 +165,7 @@ func (o *Orchestrator) HandleResult(ctx context.Context, operationID string, res
 	if planRec != nil {
 		planRec.ImageDigest = o.planImageDigest(ctx, rec)
 	}
-	tr, lockErr := o.locks.Apply(ctx, rec.ProjectKey, rec.PRNumber, ev, planRec)
+	tr, lockErr := o.locks.Apply(ctx, rec.ProjectKey, rec.PRNumber, operationID, ev, planRec)
 	if lockErr == nil {
 		slog.InfoContext(ctx, "operation result received",
 			"operation_id", operationID,
@@ -172,6 +180,11 @@ func (o *Orchestrator) HandleResult(ctx context.Context, operationID string, res
 		)
 	}
 	switch {
+	case errors.Is(lockErr, lock.ErrNotRunningOperation):
+		// The Lock names another Operation (this one's record expired and
+		// another was admitted), so nothing changed. The result is still
+		// reported.
+		slog.WarnContext(ctx, "lock event from an operation that is not running", "operation_id", operationID, "event", string(ev), "error", lockErr)
 	case errors.Is(lockErr, lock.ErrLockedByOtherPR):
 		// Another pull request took the Lock while this Operation ran
 		// (it was unlocked mid-flight, then planned elsewhere). This pull

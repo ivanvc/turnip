@@ -202,7 +202,7 @@ type untouchedLocks struct {
 	t *testing.T
 }
 
-func (u *untouchedLocks) Apply(ctx context.Context, projectKey string, prNumber int, ev lock.Event, plan *lock.PlanRecord) (lock.Transition, error) {
+func (u *untouchedLocks) Apply(ctx context.Context, projectKey string, prNumber int, operationID string, ev lock.Event, plan *lock.PlanRecord) (lock.Transition, error) {
 	u.t.Error("abandoning an Operation must not move its Lock")
 	return lock.Transition{}, nil
 }

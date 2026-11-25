@@ -302,7 +302,7 @@ func TestSubmoduleConfigEnv_NoTokenMeansNoRewrites(t *testing.T) {
 // newSubmoduleMergeFixture is newSubmoduleFixture plus a diverging base
 // branch, so the clone actually performs a merge before reaching the
 // submodule step.
-func newSubmoduleMergeFixture(t *testing.T) (parentDir, headSHA, baseRef string) {
+func newSubmoduleMergeFixture(t *testing.T) (parentDir, headSHA, baseCommit string) {
 	t.Helper()
 	allowFileTransport(t)
 
@@ -331,7 +331,7 @@ func newSubmoduleMergeFixture(t *testing.T) (parentDir, headSHA, baseRef string)
 	gitInDir(t, parentDir, "add", "base.txt")
 	gitInDir(t, parentDir, "commit", "-qm", "main change")
 
-	return parentDir, headSHA, "main"
+	return parentDir, headSHA, gitInDir(t, parentDir, "rev-parse", "main")
 }
 
 // Requirement 1.2 / Decision 2: initialization runs after the base-branch
@@ -339,10 +339,10 @@ func newSubmoduleMergeFixture(t *testing.T) (parentDir, headSHA, baseRef string)
 // submodule commits belong to it. Every other submodule test here skips the
 // merge entirely, so without this the ordering claim is untested.
 func TestClone_InitializesSubmodulesAfterTheMerge(t *testing.T) {
-	parentDir, headSHA, baseRef := newSubmoduleMergeFixture(t)
+	parentDir, headSHA, baseCommit := newSubmoduleMergeFixture(t)
 
 	dest := filepath.Join(t.TempDir(), "checkout")
-	require.NoError(t, Clone(context.Background(), dest, parentDir, headSHA, baseRef, config.SubmodulesTopLevel))
+	require.NoError(t, Clone(context.Background(), dest, parentDir, headSHA, baseCommit, config.SubmodulesTopLevel))
 
 	// The merge really happened...
 	assert.FileExists(t, filepath.Join(dest, "feature.txt"))

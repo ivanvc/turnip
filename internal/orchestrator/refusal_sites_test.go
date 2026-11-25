@@ -230,7 +230,7 @@ func TestRefusalSite_MutatingWithArguments(t *testing.T) {
 // refused.
 func TestRefusalSite_LockNotAcquired(t *testing.T) {
 	o, jobsClient := sitesOrchestrator(t, &fakeLockManager{
-		acquireForPlanFunc: func(context.Context, string, int, string, string) (bool, lock.Transition, error) {
+		acquireForPlanFunc: func(context.Context, string, int, string) (bool, lock.Transition, error) {
 			return false, lock.Transition{}, errors.New("redis unavailable")
 		},
 	})
@@ -256,7 +256,7 @@ func TestRefusalSite_LockNotAcquired(t *testing.T) {
 func lockWaitSite(t *testing.T, status func(context.Context, string) (*lock.LockStatus, error)) (github.ProjectResult, github.CheckRunOptions, prStatus) {
 	t.Helper()
 	o, jobsClient := sitesOrchestrator(t, &fakeLockManager{
-		acquireForPlanFunc: func(context.Context, string, int, string, string) (bool, lock.Transition, error) {
+		acquireForPlanFunc: func(context.Context, string, int, string) (bool, lock.Transition, error) {
 			return false, lock.Transition{}, nil
 		},
 		getLockStatusFunc: status,
@@ -302,7 +302,7 @@ func TestRefusalSite_LockWaitHolderReleasedMeanwhile(t *testing.T) {
 // :177 — locked by a known pull request.
 func TestRefusalSite_LockWaitByKnownPullRequest(t *testing.T) {
 	result, check, record := lockWaitSite(t, func(context.Context, string) (*lock.LockStatus, error) {
-		return &lock.LockStatus{Locked: true, PRNumber: 5, PullRequestURL: "https://github.com/owner/repo/pull/5"}, nil
+		return &lock.LockStatus{Locked: true, PRNumber: 5}, nil
 	})
 
 	assert.False(t, result.Success)
@@ -354,11 +354,13 @@ func TestRefusalSite_MutatingWithoutAUsablePlan(t *testing.T) {
 			reason: "a new plan is required",
 		},
 		{
+			// One snapshot reads ownership, state and plan together, so
+			// an unreadable Lock is the table's last row.
 			name: "lock ownership unreadable",
 			locks: &fakeLockManager{isLockedByPRFunc: func(context.Context, string, int) (bool, error) {
 				return false, errors.New("redis unavailable")
 			}},
-			reason: "a new plan is required",
+			reason: "reading lock: redis unavailable",
 		},
 		{
 			name: "lock status unreadable",
@@ -384,7 +386,7 @@ func TestRefusalSite_MutatingWithoutAUsablePlan(t *testing.T) {
 		{
 			name: "no plan stored",
 			locks: &fakeLockManager{getPlanFunc: func(context.Context, string, int) (lock.PlanRecord, error) {
-				return lock.PlanRecord{}, lock.ErrNoPlan
+				return lock.PlanRecord{}, errNoPlan
 			}},
 			reason: "no plan recorded",
 		},
@@ -393,7 +395,7 @@ func TestRefusalSite_MutatingWithoutAUsablePlan(t *testing.T) {
 			locks: &fakeLockManager{getPlanFunc: func(context.Context, string, int) (lock.PlanRecord, error) {
 				return lock.PlanRecord{}, errors.New("redis unavailable")
 			}},
-			reason: "retrieving plan",
+			reason: "reading lock: redis unavailable",
 		},
 		{
 			// Without the digest the plan ran, running the apply would
@@ -433,9 +435,18 @@ func (failOperationRecordWrites) DialHook(next redis.DialHook) redis.DialHook { 
 
 func (failOperationRecordWrites) ProcessHook(next redis.ProcessHook) redis.ProcessHook {
 	return func(ctx context.Context, cmd redis.Cmder) error {
+		// A record is written by SET, or updated after admission by
+		// mutateRecordScript (admission's own write is left alone).
 		args := cmd.Args()
-		if strings.EqualFold(cmd.Name(), "set") && len(args) > 1 {
-			if key, ok := args[1].(string); ok && strings.HasPrefix(key, operationKey("")) {
+		keyAt := -1
+		switch {
+		case strings.EqualFold(cmd.Name(), "set") && len(args) > 1:
+			keyAt = 1
+		case strings.EqualFold(cmd.Name(), "eval") && len(args) > 3 && args[1] == mutateRecordScript:
+			keyAt = 3
+		}
+		if keyAt > 0 {
+			if key, ok := args[keyAt].(string); ok && strings.HasPrefix(key, OperationKey("")) {
 				err := errors.New("ERR injected: operation record write refused")
 				cmd.SetErr(err)
 				return err
@@ -462,7 +473,7 @@ func TestRefusalSite_OperationNotRecorded(t *testing.T) {
 	result := o.runOne(t, context.Background(), client, testRepo, testPR, 1, target)
 
 	assert.False(t, result.Success)
-	assert.Contains(t, result.Output, "creating operation record")
+	assert.Contains(t, result.Output, "updating operation record")
 	check := requireCompletedByUpdate(t, client, target)
 	assert.Equal(t, "completed", check.Status)
 	assert.Equal(t, "failure", check.Conclusion)
@@ -568,7 +579,7 @@ func TestExecuteOne_ADispatchedOperationIsTheFinalizersToComplete(t *testing.T) 
 	holdTrigger(t, o, "t1", meta)
 	require.NoError(t, o.triggers.BeginCommand(context.Background(), "t1", 1, []string{target.Project.Name}))
 
-	refused := o.executeOne(ctx, client, testRepo, testPR, 1, "t1", 1, target)
+	refused := o.executeOne(ctx, client, testRepo, testPR, 1, "t1", 1, newCommandScope(), target)
 
 	assert.Nil(t, refused, "a created Job is not refused")
 	created, updated := client.projectChecks(target)
@@ -631,7 +642,7 @@ func TestRefusalCheck_CompletesAnExistingCheckWhateverTheKind(t *testing.T) {
 func TestRefusalSite_LaterPlanReplacesTheQueuedCheck(t *testing.T) {
 	held := true
 	o, _ := sitesOrchestrator(t, &fakeLockManager{
-		acquireForPlanFunc: func(context.Context, string, int, string, string) (bool, lock.Transition, error) {
+		acquireForPlanFunc: func(context.Context, string, int, string) (bool, lock.Transition, error) {
 			if held {
 				return false, lock.Transition{}, nil
 			}
@@ -705,7 +716,7 @@ func TestWholeTriggerRefusals_CreateNoCheckRun(t *testing.T) {
 	for name, fake := range cases {
 		t.Run(name, func(t *testing.T) {
 			o := testCommentOrchestrator(t, &fakeLockManager{
-				acquireForPlanFunc: func(context.Context, string, int, string, string) (bool, lock.Transition, error) {
+				acquireForPlanFunc: func(context.Context, string, int, string) (bool, lock.Transition, error) {
 					return false, lock.Transition{}, nil
 				},
 			})
@@ -725,7 +736,7 @@ func TestWholeTriggerRefusals_CreateNoCheckRun(t *testing.T) {
 	// refusal's doing and not the fixture's.
 	t.Run("control: an open pull request", func(t *testing.T) {
 		o := testCommentOrchestrator(t, &fakeLockManager{
-			acquireForPlanFunc: func(context.Context, string, int, string, string) (bool, lock.Transition, error) {
+			acquireForPlanFunc: func(context.Context, string, int, string) (bool, lock.Transition, error) {
 				return false, lock.Transition{}, nil
 			},
 		})

@@ -72,8 +72,8 @@ func (c *gateClient) counts() (reviews, prs, checkRuns int) {
 }
 
 // gateLocks wraps fakeLockManager and counts every call that belongs to
-// executing a Target: acquiring, transitioning, and the apply's reads of
-// the Lock and its plan. GetLockStatus is left out on purpose, since a
+// executing a Target (admitting, transitioning, ending, and the apply's
+// snapshot of the Lock and its plan) and unlocking. GetLockStatus is left out on purpose, since a
 // bare apply's selection reads it before the gate runs.
 type gateLocks struct {
 	*fakeLockManager
@@ -94,29 +94,34 @@ func (l *gateLocks) recorded() []string {
 	return append([]string(nil), l.calls...)
 }
 
-func (l *gateLocks) AcquireForPlan(ctx context.Context, projectKey string, prNumber int, url, lockedBy string) (bool, lock.Transition, error) {
+func (l *gateLocks) AcquireForPlan(ctx context.Context, projectKey string, prNumber int, lockedBy string, a lock.Admission) (lock.AdmitResult, error) {
 	l.record("AcquireForPlan")
-	return l.fakeLockManager.AcquireForPlan(ctx, projectKey, prNumber, url, lockedBy)
+	return l.fakeLockManager.AcquireForPlan(ctx, projectKey, prNumber, lockedBy, a)
 }
 
-func (l *gateLocks) AcquireLock(ctx context.Context, projectKey string, prNumber int, url, lockedBy string) (bool, error) {
-	l.record("AcquireLock")
-	return l.fakeLockManager.AcquireLock(ctx, projectKey, prNumber, url, lockedBy)
+func (l *gateLocks) Snapshot(ctx context.Context, projectKey string) (*lock.Snapshot, error) {
+	l.record("Snapshot")
+	return l.fakeLockManager.Snapshot(ctx, projectKey)
 }
 
-func (l *gateLocks) Apply(ctx context.Context, projectKey string, prNumber int, ev lock.Event, plan *lock.PlanRecord) (lock.Transition, error) {
+func (l *gateLocks) AdmitMutating(ctx context.Context, projectKey string, prNumber int, s *lock.Snapshot, a lock.Admission) (lock.AdmitResult, error) {
+	l.record("AdmitMutating")
+	return l.fakeLockManager.AdmitMutating(ctx, projectKey, prNumber, s, a)
+}
+
+func (l *gateLocks) Apply(ctx context.Context, projectKey string, prNumber int, operationID string, ev lock.Event, plan *lock.PlanRecord) (lock.Transition, error) {
 	l.record("Apply")
-	return l.fakeLockManager.Apply(ctx, projectKey, prNumber, ev, plan)
+	return l.fakeLockManager.Apply(ctx, projectKey, prNumber, operationID, ev, plan)
 }
 
-func (l *gateLocks) IsLockedByPR(ctx context.Context, projectKey string, prNumber int) (bool, error) {
-	l.record("IsLockedByPR")
-	return l.fakeLockManager.IsLockedByPR(ctx, projectKey, prNumber)
+func (l *gateLocks) EndOperation(ctx context.Context, projectKey string, prNumber int, operationID string) (lock.Transition, error) {
+	l.record("EndOperation")
+	return l.fakeLockManager.EndOperation(ctx, projectKey, prNumber, operationID)
 }
 
-func (l *gateLocks) GetPlan(ctx context.Context, projectKey string, prNumber int) (lock.PlanRecord, error) {
-	l.record("GetPlan")
-	return l.fakeLockManager.GetPlan(ctx, projectKey, prNumber)
+func (l *gateLocks) Unlock(ctx context.Context, projectKey string, prNumber int) (lock.Transition, *lock.RunningOperation, error) {
+	l.record("Unlock")
+	return l.fakeLockManager.Unlock(ctx, projectKey, prNumber)
 }
 
 // gateFixture is one comment's worth of fakes, with both requirements
@@ -204,7 +209,7 @@ func TestMutationRequirementsGate_UnlockRuns(t *testing.T) {
 	posted := f.client.postedComments()
 	require.Len(t, posted, 1)
 	assert.Contains(t, posted[0], "Unlocked")
-	assert.Contains(t, f.locks.recorded(), "Apply", "the Lock is released")
+	assert.Contains(t, f.locks.recorded(), "Unlock", "the Lock is released")
 	reviews, prs, _ := f.client.counts()
 	assert.Zero(t, reviews)
 	assert.Equal(t, 1, prs)
@@ -276,7 +281,7 @@ func TestMutationRequirementsGate_ApplyWithBothMetRuns(t *testing.T) {
 
 	require.Eventually(t, func() bool { return f.jobs.createCount() == 1 }, 2*time.Second, 10*time.Millisecond,
 		"the apply runs")
-	assert.Contains(t, f.locks.recorded(), "GetPlan", "and replays the recorded plan, as today")
+	assert.Contains(t, f.locks.recorded(), "AdmitMutating", "and replays the recorded plan, as today")
 	assert.Empty(t, refusals(f.client.postedComments()))
 	reviews, prs, _ := f.client.counts()
 	assert.Equal(t, 1, reviews)
@@ -364,5 +369,5 @@ func TestMutationRequirementsGate_PlanBesideWithheldApplyStillRuns(t *testing.T)
 		"`/turnip apply helm-a` was not run. This pull request must first:\n"+
 			"- be approved by someone with write access other than its author",
 		got[0])
-	assert.NotContains(t, f.locks.recorded(), "GetPlan", "the apply never reaches its Lock")
+	assert.NotContains(t, f.locks.recorded(), "Snapshot", "the apply never reaches its Lock")
 }

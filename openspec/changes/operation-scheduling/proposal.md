@@ -74,9 +74,9 @@ written from them.
 
 ## Dependencies
 
-- **Depends on `fix-concurrent-mutations`.** Both decide when a mutating
-  command is admitted; the queue and the dependency rules build on how
-  a running mutating command holds its Lock, which that change settles.
+- **Depends on `fix-concurrent-operations`.** Both decide when an
+  Operation is admitted; the queue and the dependency rules build on
+  how a running Operation holds its Lock, which that change settles.
 - **Depends on `fix-invalid-config-check-on-comment`.** An invalid
   dependency graph is reported as any invalid `turnip.yaml` is, which
   on the comment path fails the `turnip` check only once that change

@@ -151,11 +151,14 @@ type OperationParams struct {
 	OperationID string
 	Operation   string
 	RepoURL     string
-	CommitSHA   string
-	BaseRef     string
-	ServerAddr  string
-	ExtraArgs   []string
-	PlanData    []byte
+	// CommitSHA is the commit the Runner checks out, and BaseCommit the
+	// base branch commit it merges in: both the Operation Record's, so a
+	// mutating Operation runs at its plan's commits, not the head's.
+	CommitSHA  string
+	BaseCommit string
+	ServerAddr string
+	ExtraArgs  []string
+	PlanData   []byte
 	// RunnerImage is turnip's own image, from the Server's
 	// TURNIP_RUNNER_IMAGE config. It serves two roles depending on the
 	// tool's strategy: under CopyOut it is the main container's image,
@@ -266,7 +269,7 @@ func BuildJob(project config.Project, op OperationParams) (*batchv1.Job, error) 
 		{Name: "TURNIP_OPERATION", Value: op.Operation},
 		{Name: "TURNIP_REPO_URL", Value: op.RepoURL},
 		{Name: "TURNIP_COMMIT_SHA", Value: op.CommitSHA},
-		{Name: "TURNIP_BASE_REF", Value: op.BaseRef},
+		{Name: "TURNIP_BASE_SHA", Value: op.BaseCommit},
 		{Name: "TURNIP_TOOL_CONFIG", Value: string(toolConfig)},
 		{Name: "TURNIP_EXTRA_ARGS", Value: string(extraArgs)},
 		{Name: "TURNIP_PLAN_DATA", Value: base64.StdEncoding.EncodeToString(op.PlanData)},

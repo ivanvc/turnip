@@ -128,15 +128,15 @@ func appendAggregateNote(result github.ProjectResult, err error) github.ProjectR
 // been finalized — by its Runner's result or by the sweep's timeout — and
 // returns pr with a note when the verdict could not be updated.
 //
-// Keyed by the commit the Operation ran against, not the pull request's
-// current head: a result arriving after a push belongs to the commit it
-// describes (design Decision 1).
+// Keyed by the commit the Operation ran at, not the pull request's head:
+// a result arriving after a push belongs to the commit it describes
+// (design Decision 1), and a mutating Operation's to its plan's commit.
 func (o *Orchestrator) recordFinishedOutcome(ctx context.Context, client github.GitHubClient, rec *OperationRecord, ev lock.Event, pr github.ProjectResult) github.ProjectResult {
 	outcome, ok := outcomeForEvent(ev)
 	if !ok {
 		return pr
 	}
-	ref := prRef{Owner: rec.Owner, Repo: rec.Repo, PRNumber: rec.PRNumber, HeadSHA: rec.HeadSHA}
+	ref := prRef{Owner: rec.Owner, Repo: rec.Repo, PRNumber: rec.PRNumber, HeadSHA: rec.Commit}
 	entry := ProjectEntry{Outcome: outcome, Operation: rec.Operation}
 	if err := o.recordOutcome(ctx, client, ref, rec.Project.Name, entry); err != nil {
 		slog.ErrorContext(ctx, "recording outcome for the aggregate check", "operation_id", rec.OperationID, "error", err)

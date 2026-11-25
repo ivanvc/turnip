@@ -195,6 +195,16 @@ type ProjectResult struct {
 	// BlockedBy identifies the pull request whose Lock refused this
 	// Operation. Nil unless the Operation was rejected for that reason.
 	BlockedBy *BlockingPullRequest
+
+	// PlanCommit is the full SHA of the commit whose plan a mutating
+	// command ran. Empty for a plan, and for any result whose Runner
+	// reported nothing; the caller sets it only for a reported result.
+	PlanCommit string
+
+	// HeadCommit is the full SHA of the pull request's head when the
+	// command was given. Empty when unknown, which renders as if equal to
+	// PlanCommit.
+	HeadCommit string
 }
 
 // ChangeCounts reports how much an Operation changed, as the Plugin
@@ -232,9 +242,7 @@ func (c ChangeCounts) Total() int {
 }
 
 // BlockingPullRequest identifies the pull request holding a Lock that
-// refused an Operation, so the refusal can link to it rather than merely
-// naming a number.
+// refused an Operation. The comment names it as #N, which GitHub links.
 type BlockingPullRequest struct {
 	Number int
-	URL    string
 }

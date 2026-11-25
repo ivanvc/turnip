@@ -52,6 +52,7 @@ func genOperationParams(t *rapid.T, tool string) OperationParams {
 		Operation:    rapid.StringMatching(`[a-z]{2,10}`).Draw(t, "operation"),
 		RepoURL:      "https://github.com/" + rapid.StringMatching(`[a-z]{2,10}/[a-z]{2,10}`).Draw(t, "repoURL") + ".git",
 		CommitSHA:    rapid.StringMatching(`[a-f0-9]{40}`).Draw(t, "commitSHA"),
+		BaseCommit:   rapid.StringMatching(`[a-f0-9]{40}`).Draw(t, "baseCommit"),
 		ServerAddr:   rapid.StringMatching(`[a-z0-9.-]{3,20}:[0-9]{2,5}`).Draw(t, "serverAddr"),
 		ExtraArgs:    rapid.SliceOfN(rapid.StringMatching(`--[a-z-]{2,10}`), 0, 3).Draw(t, "extraArgs"),
 		PlanData:     []byte(rapid.String().Draw(t, "planData")),
@@ -71,6 +72,7 @@ func TestProperty_RunnerJobEnvironmentVariables(t *testing.T) {
 		env := envMap(job.Spec.Template.Spec.Containers[0])
 		require.Equal(t, params.RepoURL, env["TURNIP_REPO_URL"])
 		require.Equal(t, params.CommitSHA, env["TURNIP_COMMIT_SHA"])
+		require.Equal(t, params.BaseCommit, env["TURNIP_BASE_SHA"])
 		require.Equal(t, project.Directory, env["TURNIP_PROJECT_DIR"])
 		require.Equal(t, params.Operation, env["TURNIP_OPERATION"])
 	})

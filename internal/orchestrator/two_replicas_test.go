@@ -43,7 +43,7 @@ projects:
 
 func newReplica(t *testing.T, rc *redis.Client, locks lock.LockManager, jobsClient *fakeJobCreator, client github.GitHubClient) *Orchestrator {
 	t.Helper()
-	return &Orchestrator{
+	return bindLockRecords(&Orchestrator{
 		locks:              locks,
 		jobs:               jobsClient,
 		plugins:            testRegistry(),
@@ -53,7 +53,7 @@ func newReplica(t *testing.T, rc *redis.Client, locks lock.LockManager, jobsClie
 		redis:              rc,
 		installationClient: func(int64) github.GitHubClient { return client },
 		startTimeout:       5 * time.Minute,
-	}
+	})
 }
 
 func replicaClient() *fakeCommentEventClient {
@@ -211,7 +211,7 @@ func TestTwoReplicas_ConcurrentLastCompletionsBeginNextCommandOnce(t *testing.T)
 // the dispatching replica, and the second is dispatched without waiting.
 func TestTwoReplicas_FirstCommandRefusedAtItsLocksBeginsTheSecond(t *testing.T) {
 	rc := newTestRedisClient(t)
-	locks := &fakeLockManager{acquireForPlanFunc: func(_ context.Context, projectKey string, _ int, _, _ string) (bool, lock.Transition, error) {
+	locks := &fakeLockManager{acquireForPlanFunc: func(_ context.Context, projectKey string, _ int, _ string) (bool, lock.Transition, error) {
 		if strings.HasSuffix(projectKey, "/web") {
 			return false, lock.Transition{}, nil
 		}

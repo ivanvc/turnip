@@ -21,18 +21,17 @@ Nothing is queued; the next is picked from the open changes below.
 
 | Change | What it does | Depends on | Stage |
 |---|---|---|---|
-| [`fix-plan-survives-push`](changes/fix-plan-survives-push/) | every push marks the pull request's ready plans stale, and says so | | proposal |
-| [`fix-concurrent-mutations`](changes/fix-concurrent-mutations/) | a second mutating command for a Project is refused while the first runs | | proposal |
+| [`fix-concurrent-operations`](changes/fix-concurrent-operations/) | one Operation per Project at a time, and a mutating command runs at the commit its plan was made at | | implemented; archived once deployed |
 | [`fix-lock-release-on-close`](changes/fix-lock-release-on-close/) | closing a pull request releases every Lock it holds, whatever its configuration | | proposal |
 | [`fix-invalid-config-check-on-comment`](changes/fix-invalid-config-check-on-comment/) | a comment that finds an invalid `turnip.yaml` marks the `turnip` check, as a push does | | proposal |
 | [`helmfile-hook-policy`](changes/helmfile-hook-policy/) | an operator setting that refuses helmfiles declaring hooks | | proposal |
-| [`operation-scheduling`](changes/operation-scheduling/) | a cap on how many Operations run at once, with a fair queue, and per-Project dependencies that order applies | `fix-concurrent-mutations`, `fix-invalid-config-check-on-comment` | proposal |
+| [`operation-scheduling`](changes/operation-scheduling/) | a cap on how many Operations run at once, with a fair queue, and per-Project dependencies that order applies | `fix-concurrent-operations`, `fix-invalid-config-check-on-comment` | proposal |
 | [`runner-server-tls`](changes/runner-server-tls/) | TLS on the Runner's gRPC channel, and a Runner that verifies the Server; where the certificate comes from is still open | | proposal |
 | [`org-images`](changes/org-images/) | the project under its organization, and multi-architecture images published on every push to `main` | | proposal |
 
 Changes that overlap without depending on each other are best done
-one at a time: `fix-plan-survives-push`, `fix-lock-release-on-close` and
-`fix-concurrent-mutations` all change the Lock's transitions; and
+one at a time: `fix-lock-release-on-close` and
+`fix-concurrent-operations` both change the Lock's transitions; and
 `org-images`, which changes every Go file, when nothing else is in
 flight. Each proposal's Dependencies
 section says why.

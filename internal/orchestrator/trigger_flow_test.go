@@ -98,6 +98,7 @@ func TestHandlePullRequest_AutomaticPlanIsATrigger(t *testing.T) {
 		installationClient: func(int64) github.GitHubClient { return client },
 		startTimeout:       5 * time.Minute,
 	}
+	bindLockRecords(o)
 	event := &github.WebhookEvent{
 		Action:       "opened",
 		Repository:   github.Repository{Owner: "owner", Name: "repo"},

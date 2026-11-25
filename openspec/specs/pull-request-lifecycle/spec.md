@@ -45,7 +45,7 @@ The webhook SHALL be answered before the plans finish.
 ### Requirement: A push re-plans and supersedes matched plans
 A `synchronize` event SHALL run the automatic plan against the new head commit. Each matched Project's plan dispatch SHALL supersede that Project's stored plan (see the `locking` capability), and the `turnip` check SHALL start afresh on the new commit (see the `merge-check` capability). Projects the push does not match SHALL NOT be planned.
 
-Known issue: a push invalidates only the plans of Projects the automatic plan matched; Projects planned by name or `*` outside `whenModified`, and all Projects on a draft, keep `plan_ready` across a push. Fix proposed in change `fix-plan-survives-push`.
+Known issue: a push invalidates only the plans of Projects the automatic plan matched; Projects planned by name or `*` outside `whenModified`, and all Projects on a draft, keep `plan_ready` across a push, and a mutating command then runs on the new head with the earlier commit's plan. Fix proposed in change `fix-concurrent-operations`, which runs it at the plan's commit instead.
 
 #### Scenario: A push touches a planned Project
 - **WHEN** `web` holds a `plan_ready` Lock and a push changes a file `web` matches
@@ -58,7 +58,7 @@ Known issue: a push invalidates only the plans of Projects the automatic plan ma
 ### Requirement: Drafts are not planned automatically
 For `opened`, `synchronize` and `reopened` on a draft pull request, the Server SHALL do nothing: no configuration fetch, no Lock, no Runner Job, no check, no comment. `ready_for_review` SHALL plan the pull request exactly as though it had just been opened. Comment triggers SHALL work on a draft as on any other pull request, and close handling SHALL run for a draft. This SHALL NOT be configurable.
 
-Known issue: a push to a draft does not invalidate any plan the draft holds, since no automatic plan is dispatched. Fix proposed in change `fix-plan-survives-push`.
+Known issue: a push to a draft does not invalidate any plan the draft holds, since no automatic plan is dispatched, so a mutating command runs on the new head with the earlier commit's plan. Fix proposed in change `fix-concurrent-operations`, which runs it at the plan's commit instead.
 
 #### Scenario: A draft is opened
 - **WHEN** a draft pull request is opened

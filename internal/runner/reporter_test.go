@@ -558,8 +558,8 @@ func TestReporter_ABlockedStreamHoldsUpNothingButItself(t *testing.T) {
 	reported := make(chan error, 1)
 	go func() { reported <- r.Report(context.Background(), OperationResult{Success: true}) }()
 	select {
-	case <-reported:
-		require.Fail(t, "the result was sent before the log lines")
+	case err := <-reported:
+		require.Fail(t, "the result was sent before the log lines", "Report returned %v", err)
 	case <-time.After(20 * time.Millisecond):
 	}
 

@@ -16,6 +16,7 @@ import (
 type GitHubClient interface {
 	GenerateInstallationToken(ctx context.Context, scope TokenScope) (InstallationToken, error)
 	GetFile(ctx context.Context, owner, repo, path, ref string) ([]byte, error)
+	GetBranchHead(ctx context.Context, owner, repo, branch string) (string, error)
 	GetModifiedFiles(ctx context.Context, owner, repo string, prNumber int) ([]string, error)
 	GetPullRequest(ctx context.Context, owner, repo string, prNumber int) (*PullRequest, error)
 	ListReviews(ctx context.Context, owner, repo string, prNumber int) ([]Review, error)
@@ -128,6 +129,21 @@ func (c *Client) GetFile(ctx context.Context, owner, repo, path, ref string) ([]
 		return nil, fmt.Errorf("github: decoding %s/%s:%s@%s: %w", owner, repo, path, ref, err)
 	}
 	return []byte(content), nil
+}
+
+// GetBranchHead returns the commit branch's tip points at now, read from
+// the git/ref/heads/<branch> endpoint: the branch itself, rather than a
+// commit some other object recorded about it.
+func (c *Client) GetBranchHead(ctx context.Context, owner, repo, branch string) (string, error) {
+	ref, _, err := c.gh.Git.GetRef(ctx, owner, repo, "heads/"+branch)
+	if err != nil {
+		return "", fmt.Errorf("github: reading branch %s/%s:%s: %w", owner, repo, branch, err)
+	}
+	sha := ref.GetObject().GetSHA()
+	if sha == "" {
+		return "", fmt.Errorf("github: branch %s/%s:%s names no commit", owner, repo, branch)
+	}
+	return sha, nil
 }
 
 func (c *Client) GetModifiedFiles(ctx context.Context, owner, repo string, prNumber int) ([]string, error) {

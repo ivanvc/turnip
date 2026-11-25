@@ -2,6 +2,7 @@ package orchestrator
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -10,6 +11,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/ivanvc/turnip/internal/config"
 	"github.com/ivanvc/turnip/internal/github"
 	"github.com/ivanvc/turnip/internal/jobs"
 	"github.com/ivanvc/turnip/internal/lock"
@@ -20,10 +22,6 @@ func projectKey(owner, repo, project string) string {
 	return fmt.Sprintf("%s/%s/%s", owner, repo, project)
 }
 
-func pullRequestURL(owner, repo string, prNumber int) string {
-	return fmt.Sprintf("https://github.com/%s/%s/pull/%d", owner, repo, prNumber)
-}
-
 // executeOne runs the Lock → check run → Job flow for one Target
 // (Requirements 6, 7, 9) as part of command of trigger triggerID, and ends
 // when the Job is created. It returns nil then: the Operation Record names
@@ -31,7 +29,11 @@ func pullRequestURL(owner, repo string, prNumber int) string {
 // Operation completes the Project in its trigger. It returns the Project's
 // refusal when no Job was created, which the caller completes instead. So
 // each Project is completed exactly once, by one side or the other.
-func (o *Orchestrator) executeOne(ctx context.Context, client github.GitHubClient, repo github.Repository, pr github.PullRequest, installationID int64, triggerID string, command int, t Target) (refused *github.ProjectResult) {
+//
+// scope is shared by every Project of the command, so what they all need
+// from GitHub (the base branch's tip, the configuration at a plan's
+// commit) is read once for the command.
+func (o *Orchestrator) executeOne(ctx context.Context, client github.GitHubClient, repo github.Repository, pr github.PullRequest, installationID int64, triggerID string, command int, scope *commandScope, t Target) (refused *github.ProjectResult) {
 	// A dispatched Operation's duration is observed when it is finalized,
 	// from its record's creation time. A refusal ends here, so it is
 	// observed here.
@@ -105,21 +107,6 @@ func (o *Orchestrator) executeOne(ctx context.Context, client github.GitHubClien
 		return &rejected
 	}
 
-	// Resolved before any Lock is acquired: a refused ServiceAccount must
-	// not leave a Lock held for an Operation that never runs.
-	serviceAccount, err := resolveServiceAccount(t.Project, o.runnerServiceAccount, o.allowedOverrides)
-	if err != nil {
-		return reject(overrideRefusal(err))
-	}
-
-	// Repository-scoped rather than per-Project, but resolved in the same
-	// place and for the same reason: a refused override must not leave a
-	// Lock held for an Operation that never runs.
-	submodules, err := resolveSubmodules(t.Clone, o.cloneSubmodules, o.allowedOverrides)
-	if err != nil {
-		return reject(overrideRefusal(err))
-	}
-
 	isPlan := t.Operation == p.GetPlanOperation()
 	key := projectKey(repo.Owner, repo.Name, t.Project.Name)
 
@@ -163,7 +150,76 @@ func (o *Orchestrator) executeOne(ctx context.Context, client github.GitHubClien
 	// exactly one candidate.
 	execArgs := t.ExtraArgs
 
+	// The Operation exists before it is admitted: admission writes its
+	// record in the same compare-and-set that names it as the Lock's
+	// running Operation, so the Lock never names an Operation without a
+	// record. Everything but the check run and the Job is known by then.
+	operationID := uuid.NewString()
+	// run is what the Operation runs at: set below before admission, from
+	// the head for a plan and from the recorded plan for anything else.
+	var run pinnedRun
+	admission := func(at pinnedRun, args []string) (lock.Admission, error) {
+		// Resolved here, where the Project, the commit and the submodule
+		// mode are all in hand, and consumed when the Runner fetches. The
+		// credential itself is minted then, not now, so it is not live
+		// through queueing, scheduling and image pulls (Requirement 2.4).
+		tokenRepositories := o.tokenScopeFor(ctx, client, repo, at.commit, at.submodules).Repositories
+		rec := &OperationRecord{
+			OperationID:       operationID,
+			ProjectKey:        key,
+			Project:           at.project,
+			Owner:             repo.Owner,
+			Repo:              repo.Name,
+			RepositoryID:      repo.ID,
+			InstallationID:    installationID,
+			PRNumber:          pr.Number,
+			HeadSHA:           pr.HeadSHA,
+			Commit:            at.commit,
+			BaseCommit:        at.baseCommit,
+			Operation:         t.Operation,
+			ExtraArgs:         args,
+			TokenRepositories: tokenRepositories,
+			TriggeredBy:       t.TriggeredBy,
+			TriggerID:         triggerID,
+			CommandIndex:      command,
+			StartDeadline:     time.Now().Add(o.startTimeout).Unix(),
+			CreatedAt:         time.Now(),
+		}
+		payload, err := json.Marshal(rec)
+		if err != nil {
+			return lock.Admission{}, fmt.Errorf("marshaling operation record %q: %w", operationID, err)
+		}
+		return lock.Admission{
+			Running: lock.RunningOperation{ID: operationID, Operation: t.Operation},
+			Record:  payload,
+		}, nil
+	}
+
 	if isPlan {
+		// A plan runs at the head, as the head's configuration declares
+		// the Project. The overrides are resolved before any Lock is
+		// acquired: a refused one must not leave a Lock held for an
+		// Operation that never runs.
+		var r *refusal
+		if run, r = o.pinRun(t.Project, t.Clone); r != nil {
+			return reject(*r)
+		}
+		run.commit = pr.HeadSHA
+		// The base branch's tip, read once for the command and before the
+		// Lock, so a plan that cannot say what it merges takes nothing.
+		base, err := scope.baseCommit(ctx, client, repo, pr.BaseRef)
+		if err != nil {
+			return reject(refusal{
+				kind:   refusalInfrastructure,
+				reason: fmt.Sprintf("reading base branch %s: %v", pr.BaseRef, err),
+				title:  baseNotReadTitle(),
+			})
+		}
+		run.baseCommit = base
+		a, err := admission(run, execArgs)
+		if err != nil {
+			return reject(recordRefusal(err))
+		}
 		// AcquireForPlan applies the dispatch edge in the same evaluation
 		// as the acquisition, so a Lock is never observable as acquired
 		// for a new plan while still reporting its old one as appliable.
@@ -174,79 +230,65 @@ func (o *Orchestrator) executeOne(ctx context.Context, client github.GitHubClien
 		// the plan that superseded it is noise. The case where it matters
 		// — the re-plan failing, leaving nothing usable — is announced by
 		// that failure instead.
-		acquired, _, err := o.locks.AcquireForPlan(ctx, key, pr.Number, pullRequestURL(repo.Owner, repo.Name, pr.Number), t.TriggeredBy)
+		admitted, err := o.locks.AcquireForPlan(ctx, key, pr.Number, t.TriggeredBy, a)
 		if err != nil {
 			metrics.LockAttempt("rejected")
+			o.endUnknownAdmission(ctx, key, pr.Number, a.Running.ID)
 			return reject(refusal{
 				kind:   refusalInfrastructure,
 				reason: fmt.Sprintf("acquiring lock: %v", err),
 				title:  lockNotAcquiredTitle(),
 			})
 		}
-		if !acquired {
+		if !admitted.Admitted {
 			metrics.LockAttempt("rejected")
-			status, err := o.locks.GetLockStatus(ctx, key)
-			if err != nil || !status.Locked {
+			if admitted.Running != nil {
+				return reject(runningRefusal(admitted.Running.Operation))
+			}
+			if admitted.HeldBy == 0 {
 				// The holder could not be determined, so the message says
 				// the Project is locked without inventing a reference.
 				return reject(refusal{kind: refusalLockWait, reason: "locked by another PR"})
 			}
 			rejected := reject(refusal{
 				kind:      refusalLockWait,
-				reason:    fmt.Sprintf("locked by PR #%d", status.PRNumber),
-				blockedBy: status.PRNumber,
+				reason:    fmt.Sprintf("locked by PR #%d", admitted.HeldBy),
+				blockedBy: admitted.HeldBy,
 			})
-			// The URL was already in the status being read; carrying it
-			// lets the comment link to the blocking pull request rather
-			// than merely naming a number (Requirement 7.2).
-			rejected.BlockedBy = &github.BlockingPullRequest{
-				Number: status.PRNumber,
-				URL:    status.PullRequestURL,
-			}
+			// The comment names the holder as #N, which GitHub links.
+			rejected.BlockedBy = &github.BlockingPullRequest{Number: admitted.HeldBy}
 			return rejected
 		}
 		metrics.LockAttempt("acquired")
 	} else {
-		locked, err := o.locks.IsLockedByPR(ctx, key, pr.Number)
-		if err != nil || !locked {
-			return reject(refusal{reason: "no lock (or a different PR's lock) is held; a new plan is required"})
-		}
-		status, err := o.locks.GetLockStatus(ctx, key)
-		if err != nil {
-			return reject(refusal{reason: fmt.Sprintf("reading lock: %v", err)})
-		}
-		// One condition where there were two, and the refusals are worded
-		// apart on purpose: "nothing was ever recorded" and "what was
-		// recorded is no longer true" are different situations, and only
-		// the second tells the author that something happened.
-		switch status.State {
-		case lock.StatePlanReady:
-		case lock.StatePlanStale:
-			return reject(refusal{reason: "the recorded plan is no longer valid: a new commit, a failed plan, or an operation that did not complete has superseded it. Re-plan before retrying."})
-		default:
-			return reject(refusal{reason: "no plan recorded; a new plan is required"})
-		}
-		// Every mutating Operation replays the recorded plan, not just the
-		// apply: a sync that ran unscoped after a scoped diff would change
-		// more than anyone reviewed. This branch is already the "not a
-		// plan" case, so the fetch needs no further condition.
-		//
-		// The Lock requirement above already existed; what this adds is
-		// that the Lock must carry a recorded plan, which is also what
-		// turns a pre-upgrade Lock into a request to re-plan.
-		plan, err := o.locks.GetPlan(ctx, key, pr.Number)
-		if err != nil {
-			if errors.Is(err, lock.ErrNoPlan) {
-				return reject(refusal{reason: "no plan recorded; a new plan is required"})
+		// A mutating Operation runs at its plan's commits, as the
+		// configuration at the plan's commit declares the Project: the
+		// head's, already parsed into the Target, when they are the same.
+		// Which Projects the command selected stays the head's decision.
+		pin := func(plan *lock.PlanRecord) (lock.Admission, *refusal) {
+			project, clone := t.Project, t.Clone
+			if plan.Commit != pr.HeadSHA {
+				var err error
+				project, clone, err = scope.projectAt(ctx, client, repo, plan.Commit, t.Project.Name, o.catalog)
+				if err != nil {
+					return lock.Admission{}, &refusal{reason: fmt.Sprintf("reading the configuration at %s: %v", shortCommit(plan.Commit), err)}
+				}
 			}
-			return reject(refusal{reason: fmt.Sprintf("retrieving plan: %v", err)})
+			var r *refusal
+			if run, r = o.pinRun(project, clone); r != nil {
+				return lock.Admission{}, r
+			}
+			run.commit, run.baseCommit = plan.Commit, plan.BaseCommit
+			a, err := admission(run, plan.Args)
+			if err != nil {
+				r := recordRefusal(err)
+				return lock.Admission{}, &r
+			}
+			return a, nil
 		}
-		// Without the digest the plan ran, the only image left to run is
-		// the Tag_Spec resolved again, which may no longer be what was
-		// reviewed. Refused before the check run exists, like the other
-		// missing-plan refusals: nothing ran, and the record is unchanged.
-		if plan.ImageDigest == "" {
-			return reject(refusal{reason: "the image this plan ran could not be recorded; re-plan"})
+		plan, r := o.admitMutating(ctx, key, pr.Number, pin)
+		if r != nil {
+			return reject(*r)
 		}
 		planData = plan.Data
 		execArgs = plan.Args
@@ -254,6 +296,14 @@ func (o *Orchestrator) executeOne(ctx context.Context, client github.GitHubClien
 		planCounts := changeCounts(plan.Summary)
 		planCounts.Unreported = plan.Unreported
 		title = runningRecordedPlanTitle(planCounts, plan.Args)
+	}
+
+	// From here the Operation is admitted: the Lock names it as running
+	// and its record exists. A refusal from now on must end it, or the
+	// Project would count as running until the record expired.
+	rejectAdmitted := func(r refusal) *github.ProjectResult {
+		o.endAdmitted(ctx, key, pr.Number, operationID)
+		return reject(r)
 	}
 
 	// checkRunErr is deliberately its own variable, not the shared err:
@@ -264,7 +314,7 @@ func (o *Orchestrator) executeOne(ctx context.Context, client github.GitHubClien
 	// this failure.
 	checkRunID, checkRunErr = client.CreateCheckRun(ctx, repo.Owner, repo.Name, github.CheckRunOptions{
 		Name:    checkRunName(t.Project.Name, t.Operation),
-		HeadSHA: pr.HeadSHA,
+		HeadSHA: run.commit,
 		Status:  "in_progress",
 		Title:   title,
 		Summary: fmt.Sprintf("Running `%s` for project `%s`.", t.Operation, t.Project.Name),
@@ -291,61 +341,36 @@ func (o *Orchestrator) executeOne(ctx context.Context, client github.GitHubClien
 	if checkRunErr != nil {
 		checkRunErrText = checkRunErr.Error()
 	}
-	operationID := uuid.NewString()
-	rec := &OperationRecord{
-		OperationID:    operationID,
-		ProjectKey:     key,
-		Project:        t.Project,
-		Owner:          repo.Owner,
-		Repo:           repo.Name,
-		RepositoryID:   repo.ID,
-		InstallationID: installationID,
-		PRNumber:       pr.Number,
-		PRURL:          pullRequestURL(repo.Owner, repo.Name, pr.Number),
-		HeadSHA:        pr.HeadSHA,
-		Operation:      t.Operation,
-		ExtraArgs:      execArgs,
-		// Resolved here, where the Project, the commit and the submodule
-		// mode are all in hand, and consumed when the Runner fetches. The
-		// credential itself is minted then, not now, so it is not live
-		// through queueing, scheduling and image pulls (Requirement 2.4).
-		TokenRepositories: o.tokenScopeFor(ctx, client, repo, pr.HeadSHA, submodules).Repositories,
-		TriggeredBy:       t.TriggeredBy,
-		TriggerID:         triggerID,
-		CommandIndex:      command,
-		CheckRunID:        checkRunID,
-		CheckRunError:     checkRunErrText,
-		StartDeadline:     time.Now().Add(o.startTimeout).Unix(),
-		CreatedAt:         time.Now(),
-	}
-	if err := o.records.Create(ctx, rec); err != nil {
-		return reject(refusal{
+	// Added to the record admission wrote, with its expiry kept, as the
+	// Job's name is below.
+	if err := o.records.SetCheckRun(ctx, operationID, checkRunID, checkRunErrText); err != nil {
+		return rejectAdmitted(refusal{
 			kind:   refusalInfrastructure,
-			reason: fmt.Sprintf("creating operation record: %v", err),
+			reason: fmt.Sprintf("updating operation record: %v", err),
 			title:  recordNotSavedTitle(),
 		})
 	}
 
-	imageRef, pullAlways := jobImage(t.Project, isPlan, recordedDigest)
+	imageRef, pullAlways := jobImage(run.project, isPlan, recordedDigest)
 	build := o.buildJob
 	if build == nil {
 		build = jobs.BuildJob
 	}
-	job, err := build(t.Project, jobs.OperationParams{
+	job, err := build(run.project, jobs.OperationParams{
 		OperationID:    operationID,
 		Operation:      t.Operation,
 		RepoURL:        repo.URL,
-		CommitSHA:      pr.HeadSHA,
-		BaseRef:        pr.BaseRef,
+		CommitSHA:      run.commit,
+		BaseCommit:     run.baseCommit,
 		ServerAddr:     o.runnerServerAddr,
 		ExtraArgs:      execArgs,
 		PlanData:       planData,
 		RunnerImage:    o.runnerImage,
 		IdleTimeout:    o.runnerIdleTimeout,
 		Deadline:       o.runnerDeadline,
-		ServiceAccount: serviceAccount,
-		Submodules:     submodules,
-		Provisioning:   jobProvisioning(t.Project, p.Provisioning()),
+		ServiceAccount: run.serviceAccount,
+		Submodules:     run.submodules,
+		Provisioning:   jobProvisioning(run.project, p.Provisioning()),
 		ImageRef:       imageRef,
 		PullAlways:     pullAlways,
 		// The webhook's repository, never anything read from turnip.yaml or
@@ -355,8 +380,7 @@ func (o *Orchestrator) executeOne(ctx context.Context, client github.GitHubClien
 		RepositoryID: repo.ID,
 	})
 	if err != nil {
-		o.deleteRecord(ctx, operationID)
-		return reject(refusal{
+		return rejectAdmitted(refusal{
 			kind:   refusalInfrastructure,
 			reason: fmt.Sprintf("building job: %v", err),
 			title:  jobNotBuiltTitle(),
@@ -365,8 +389,7 @@ func (o *Orchestrator) executeOne(ctx context.Context, client github.GitHubClien
 
 	created, err := o.jobs.Create(ctx, job)
 	if err != nil {
-		o.deleteRecord(ctx, operationID)
-		return reject(refusal{
+		return rejectAdmitted(refusal{
 			kind:   refusalInfrastructure,
 			reason: fmt.Sprintf("creating job: %v", err),
 			title:  jobNotCreatedTitle(),
@@ -382,6 +405,37 @@ func (o *Orchestrator) executeOne(ctx context.Context, client github.GitHubClien
 	return nil
 }
 
+// pinnedRun is what an admitted Operation runs at: the commit it checks
+// out, the base branch commit merged into it, the Project as the
+// configuration at that commit declares it, and the overrides resolved
+// from that configuration. The record, the check, the Job and the Outcome
+// all read it, so none of them can disagree about where the Operation ran.
+type pinnedRun struct {
+	project        config.Project
+	serviceAccount string
+	submodules     string
+	commit         string
+	baseCommit     string
+}
+
+// pinRun resolves project's overrides, refusing one the Server does not
+// permit.
+func (o *Orchestrator) pinRun(project config.Project, clone config.CloneSpec) (pinnedRun, *refusal) {
+	serviceAccount, err := resolveServiceAccount(project, o.runnerServiceAccount, o.allowedOverrides)
+	if err != nil {
+		r := overrideRefusal(err)
+		return pinnedRun{}, &r
+	}
+	// Repository-scoped rather than per-Project, but resolved in the same
+	// place and for the same reason.
+	submodules, err := resolveSubmodules(clone, o.cloneSubmodules, o.allowedOverrides)
+	if err != nil {
+		r := overrideRefusal(err)
+		return pinnedRun{}, &r
+	}
+	return pinnedRun{project: project, serviceAccount: serviceAccount, submodules: submodules}, nil
+}
+
 // refusalKind is what a refusal means for the Project_Check and the
 // Pull_Request_Record. Each call site states it; nothing infers it from the
 // reason's text, which is written for people and reworded freely.
@@ -392,6 +446,7 @@ const (
 	refusalLockWait
 	refusalConfiguration
 	refusalInfrastructure
+	refusalRunning
 )
 
 type refusal struct {
@@ -400,6 +455,7 @@ type refusal struct {
 	blockedBy int    // Lock_Wait: the holder's PR number, 0 when unknown
 	setting   string // Configuration_Refusal: "runner.serviceAccount", …
 	title     string // Infrastructure_Error: its Title, from titles.go
+	running   string // refusalRunning: the running Operation's name
 }
 
 // overrideRefusal classifies a refused override by its error type. Both
@@ -429,6 +485,8 @@ func refusalEntry(t Target, r refusal) ProjectEntry {
 	switch r.kind {
 	case refusalLockWait:
 		entry.BlockedBy = r.blockedBy
+	case refusalRunning:
+		entry.Running = r.running
 	case refusalConfiguration:
 		entry.Outcome, entry.Setting = OutcomeRefused, r.setting
 	}
@@ -478,6 +536,8 @@ func (o *Orchestrator) refusalCheck(ctx context.Context, client github.GitHubCli
 	switch r.kind {
 	case refusalLockWait:
 		opts.Status, opts.Title = "queued", lockWaitTitle(r.blockedBy)
+	case refusalRunning:
+		opts.Status, opts.Title = "queued", operationRunningTitle(r.running)
 	case refusalConfiguration:
 		opts.Status, opts.Conclusion, opts.Title = "completed", "failure", notPermittedTitle(r.setting)
 	case refusalInfrastructure:
@@ -499,12 +559,134 @@ func (o *Orchestrator) refusalCheck(ctx context.Context, client github.GitHubCli
 	return checkCreate, nil
 }
 
-// deleteRecord is a best-effort cleanup for an Operation Record whose Job
-// never ended up created; a failure here just means the leak-prevention
-// expiry (operationTTL) cleans it up eventually.
-func (o *Orchestrator) deleteRecord(ctx context.Context, operationID string) {
+// endAdmitted ends an Operation refused after its admission, with no Lock
+// event: the Lock's state is left as it is and it stops naming the
+// Operation as running, then the record goes. In that order, so the Lock
+// never names an Operation whose record is gone while it still could be
+// read as running. Both are best effort: a failure leaves the record to
+// expire (OperationTTL), and the Operation stops counting as running then.
+func (o *Orchestrator) endAdmitted(ctx context.Context, projectKey string, prNumber int, operationID string) {
+	if _, err := o.locks.EndOperation(ctx, projectKey, prNumber, operationID); err != nil {
+		slog.ErrorContext(ctx, "ending refused operation", "operation_id", operationID, "lock_key", projectKey, "error", err)
+	}
 	if err := o.records.Delete(ctx, operationID); err != nil {
 		slog.ErrorContext(ctx, "deleting operation record", "operation_id", operationID, "error", err)
+	}
+}
+
+// endUnknownAdmission ends an Operation whose admission failed with an
+// error, since an error does not say whether the admission script ran: if
+// it did, the Lock names the Operation and its record exists, with no
+// check or Job behind them. Ending it is a no-op when it was never
+// admitted, so the lock manager's "not running" answer is expected here.
+func (o *Orchestrator) endUnknownAdmission(ctx context.Context, projectKey string, prNumber int, operationID string) {
+	if _, err := o.locks.EndOperation(ctx, projectKey, prNumber, operationID); err != nil && !errors.Is(err, lock.ErrNotRunningOperation) {
+		slog.WarnContext(ctx, "ending an operation whose admission failed", "operation_id", operationID, "lock_key", projectKey, "error", err)
+	}
+	if err := o.records.Delete(ctx, operationID); err != nil {
+		slog.WarnContext(ctx, "deleting the record of an operation whose admission failed", "operation_id", operationID, "error", err)
+	}
+}
+
+// maxAdmitAttempts bounds how many times a mutating command snapshots the
+// Lock again after it moved between the snapshot and the admission, as the
+// lock package bounds its own compare-and-set loops.
+const maxAdmitAttempts = 5
+
+// admitMutating admits a mutating Operation over a snapshot of the Lock,
+// refusing it with the first condition of the admission table that holds.
+// pin builds what the admission writes from the recorded plan, reading the
+// configuration at its commit, or refuses. It returns the plan the
+// Operation replays, or the refusal.
+func (o *Orchestrator) admitMutating(ctx context.Context, key string, prNumber int, pin func(plan *lock.PlanRecord) (lock.Admission, *refusal)) (*lock.PlanRecord, *refusal) {
+	refuse := func(reason string) (*lock.PlanRecord, *refusal) {
+		return nil, &refusal{reason: reason}
+	}
+	var moved error
+	for range maxAdmitAttempts {
+		s, err := o.locks.Snapshot(ctx, key)
+		if err != nil {
+			return refuse(fmt.Sprintf("reading lock: %v", err))
+		}
+		// In the table's order. "Nothing was ever recorded" and "what was
+		// recorded is no longer true" are worded apart on purpose: only
+		// the second tells the author that something happened.
+		switch {
+		case s == nil || s.Status.PRNumber != prNumber:
+			return refuse(noLockReason)
+		case s.Running != nil:
+			r := runningRefusal(s.Running.Operation)
+			return nil, &r
+		case s.Status.State == lock.StatePlanStale:
+			return refuse(stalePlanReason)
+		case s.Status.State != lock.StatePlanReady || s.Plan == nil:
+			// Every mutating Operation replays the recorded plan, not just
+			// the apply: a sync that ran unscoped after a scoped diff would
+			// change more than anyone reviewed.
+			return refuse(noPlanReason)
+		case s.Plan.ImageDigest == "":
+			// Without the digest the plan ran, the only image left to run
+			// is the Tag_Spec resolved again, which may no longer be what
+			// was reviewed.
+			return refuse("the image this plan ran could not be recorded; re-plan")
+		}
+
+		a, r := pin(s.Plan)
+		if r != nil {
+			return nil, r
+		}
+		res, err := o.locks.AdmitMutating(ctx, key, prNumber, s, a)
+		if errors.Is(err, lock.ErrLockMoved) {
+			// Another writer moved the Lock since the snapshot: decide
+			// again from what it holds now.
+			moved = err
+			continue
+		}
+		if err != nil {
+			o.endUnknownAdmission(ctx, key, prNumber, a.Running.ID)
+			return refuse(fmt.Sprintf("reading lock: %v", err))
+		}
+		if !res.Admitted {
+			// The snapshot was decided above, so this is the lock
+			// manager's own re-check disagreeing; refused as it says.
+			switch {
+			case res.Running != nil:
+				r := runningRefusal(res.Running.Operation)
+				return nil, &r
+			case res.HeldBy != 0:
+				return refuse(noLockReason)
+			default:
+				return refuse(noPlanReason)
+			}
+		}
+		return s.Plan, nil
+	}
+	return refuse(fmt.Sprintf("reading lock: %v", moved))
+}
+
+// The admission table's reasons that more than one place gives.
+const (
+	noLockReason    = "no lock (or a different PR's lock) is held; a new plan is required"
+	stalePlanReason = "the recorded plan is no longer valid: a new commit, a failed plan, or an operation that did not complete has superseded it. Re-plan before retrying."
+	noPlanReason    = "no plan recorded; a new plan is required"
+)
+
+// runningRefusal refuses an Operation because operation is running for
+// the same Project.
+func runningRefusal(operation string) refusal {
+	return refusal{
+		kind:    refusalRunning,
+		reason:  fmt.Sprintf("`%s` is already running for this project; try again once it finishes", operation),
+		running: operation,
+	}
+}
+
+// recordRefusal refuses an Operation whose record could not be built.
+func recordRefusal(err error) refusal {
+	return refusal{
+		kind:   refusalInfrastructure,
+		reason: fmt.Sprintf("creating operation record: %v", err),
+		title:  recordNotSavedTitle(),
 	}
 }
 

@@ -122,7 +122,7 @@ func storingLocks() (*fakeLockManager, func() (lock.PlanRecord, bool)) {
 			mu.Lock()
 			defer mu.Unlock()
 			if stored == nil {
-				return lock.PlanRecord{}, lock.ErrNoPlan
+				return lock.PlanRecord{}, errNoPlan
 			}
 			return *stored, nil
 		},

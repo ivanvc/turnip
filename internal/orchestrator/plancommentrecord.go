@@ -10,7 +10,7 @@ import (
 )
 
 // planCommentTTL is a safety net for PlanCommentRecord — sized in days,
-// not hours like operationTTL, because this record's legitimate lifetime
+// not hours like OperationTTL, because this record's legitimate lifetime
 // is "as long as the PR stays open" (potentially months), not one Job's
 // few-minute-to-hour execution window. Reset on every write (see Set), so
 // an actively-worked PR's record never approaches expiry; it only fires

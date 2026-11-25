@@ -74,6 +74,50 @@ func TestClient_GetFile_Directory(t *testing.T) {
 	assert.NotErrorIs(t, err, ErrFileNotFound)
 }
 
+func TestClient_GetBranchHead(t *testing.T) {
+	client, mux := newTestClient(t)
+
+	mux.HandleFunc("/repos/owner/repo/git/ref/heads/main", func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, http.MethodGet, r.Method)
+		writeJSON(t, w, map[string]any{
+			"ref":    "refs/heads/main",
+			"object": map[string]string{"type": "commit", "sha": "aaa111"},
+		})
+	})
+
+	got, err := client.GetBranchHead(t.Context(), "owner", "repo", "main")
+	require.NoError(t, err)
+	assert.Equal(t, "aaa111", got)
+}
+
+func TestClient_GetBranchHead_BranchWithASlash(t *testing.T) {
+	client, mux := newTestClient(t)
+
+	mux.HandleFunc("/repos/owner/repo/git/ref/heads/release/v1", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(t, w, map[string]any{
+			"ref":    "refs/heads/release/v1",
+			"object": map[string]string{"type": "commit", "sha": "bbb222"},
+		})
+	})
+
+	got, err := client.GetBranchHead(t.Context(), "owner", "repo", "release/v1")
+	require.NoError(t, err)
+	assert.Equal(t, "bbb222", got)
+}
+
+func TestClient_GetBranchHead_NotFound(t *testing.T) {
+	client, mux := newTestClient(t)
+
+	mux.HandleFunc("/repos/owner/repo/git/ref/heads/gone", func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusNotFound)
+		writeJSON(t, w, map[string]string{"message": "Not Found"})
+	})
+
+	_, err := client.GetBranchHead(t.Context(), "owner", "repo", "gone")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "owner/repo:gone")
+}
+
 func TestClient_GetModifiedFiles_Paginates(t *testing.T) {
 	client, mux := newTestClient(t)
 

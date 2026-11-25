@@ -55,7 +55,7 @@ func testParams(tool string) OperationParams {
 		Operation:    "diff",
 		RepoURL:      "https://github.com/acme/repo.git",
 		CommitSHA:    "abc123",
-		BaseRef:      "main",
+		BaseCommit:   "def456",
 		ServerAddr:   "server.turnip.svc:9443",
 		ExtraArgs:    []string{"--quiet"},
 		PlanData:     []byte("plan-bytes"),
@@ -258,7 +258,7 @@ func TestBuildJob_MainContainerHasAllEnvironmentVariables(t *testing.T) {
 	assert.Equal(t, params.Operation, env["TURNIP_OPERATION"])
 	assert.Equal(t, params.RepoURL, env["TURNIP_REPO_URL"])
 	assert.Equal(t, params.CommitSHA, env["TURNIP_COMMIT_SHA"])
-	assert.Equal(t, params.BaseRef, env["TURNIP_BASE_REF"])
+	assert.Equal(t, params.BaseCommit, env["TURNIP_BASE_SHA"])
 	assert.JSONEq(t, `{"environment":"staging"}`, env["TURNIP_TOOL_CONFIG"])
 	assert.JSONEq(t, `["--quiet"]`, env["TURNIP_EXTRA_ARGS"])
 	assert.NotEmpty(t, env["TURNIP_PLAN_DATA"])

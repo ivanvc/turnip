@@ -108,8 +108,8 @@ Practically:
   superseded/unlocked) fails with a comment asking for a fresh
   `/turnip diff` first.
 - A held lock blocks *other* PRs from planning the same project. You'll
-  see a comment naming which PR holds it, and a queued check saying the
-  same. Either wait for that PR to merge/close (auto-releases) or have
+  see a comment naming which PR holds it (`Locked by #5.`, which GitHub
+  links), and a queued check saying the same. Either wait for that PR to merge/close (auto-releases) or have
   someone unlock it, then re-plan: turnip does not re-plan for you.
 
 ### When a stored plan stops being usable
@@ -118,9 +118,12 @@ Holding a lock and having an appliable plan are different things. A lock
 can be held while its plan is no longer usable, in which case an apply is
 refused and asks for a fresh plan. That happens in three situations:
 
-- **You pushed a commit.** The plan is superseded the moment the new plan
-  is dispatched, not when it finishes, so there is no window in which an
-  apply could run against code nobody reviewed.
+- **A newer plan failed or did not start.** A new plan for the project
+  supersedes the stored one the moment it is dispatched, not when it
+  finishes. While it runs, an apply is refused as already running (see
+  [One operation per project at a time](#one-operation-per-project-at-a-time));
+  if it succeeds, its own plan is what an apply runs; if it fails or does
+  not start in time, nothing appliable is left.
 - **An apply or sync failed part-way.** Infrastructure may have changed,
   so the plan describes a starting state that no longer exists. The lock
   stays held (another PR must not apply on top of an unknown state), but
@@ -133,6 +136,43 @@ turnip says so in the comment each time, and says which of these it was.
 A lock that is still held is always listed in the comment's footer with
 `/turnip unlock` offered, including after a timeout.
 
+**Pushing a commit does not make a stored plan unusable by itself.**
+Automatic plans re-plan the projects the push matches, which supersedes
+their stored plans as above; any other project's plan stays appliable.
+
+**An apply always runs at the commits its plan ran against**: the pull
+request commit, and the base branch commit that was merged into it. It
+does not run at the pull request's current head or the base branch's
+current tip, even if either has moved since. Its check is created on that
+commit, and its result is recorded in that commit's `turnip` check. The
+comment says which commit's plan it ran: `Ran the plan made at abc1234.`,
+or, when that commit is not the head, ``Ran the plan made at abc1234, not
+the pull request's head (def5678). Its result counts toward the `turnip`
+check of abc1234 only.``
+
+So applying an older commit's plan never satisfies the head's `turnip`
+check. Branch protection keeps blocking the merge until the head itself
+is planned and applied. If you want the base branch's newer commits in
+your applies, require branches to be up to date before merging in branch
+protection: that forces a push, and so a new plan, whenever the base
+branch moves.
+
+### One operation per project at a time
+
+While an operation runs for a project, no other operation for that
+project starts. From the pull request that holds the lock, a plan or an
+apply, automatic or commented, is refused, saying which operation is
+running (`` `apply` is already running for this project; try again once
+it finishes ``). It is **not queued** and does not run later: comment it
+again once the first finishes. Another pull request is kept out by the
+lock as always: its plan waits on the lock, and its apply is refused for
+holding no lock.
+
+A plan refused this way, automatic or commented, gets a `queued` check,
+and the project counts as not planned on that commit, so a push while an
+operation runs leaves the new head blocked in the `turnip` check until
+it is planned. Re-plan once the running operation finishes.
+
 ### What releases a lock
 
 | Outcome | Lock |
@@ -143,7 +183,16 @@ A lock that is still held is always listed in the comment's footer with
 | plan failed, but an earlier plan had succeeded | held, plan invalidated |
 | apply or sync succeeded | released |
 | apply or sync failed, or timed out | held, plan invalidated |
-| PR merged or closed, or `/turnip unlock` | released |
+| PR merged or closed | released; while an operation runs, once it finishes |
+| `/turnip unlock` | released; refused while an operation runs |
+
+Closing or merging a pull request while an operation runs for a project
+releases that project's lock when the operation finishes, whatever its
+result, not at the close; the close comment lists it as
+`- <project> (released once its running <operation> finishes)`. Another
+pull request's plan for the project waits on the lock meanwhile.
+`/turnip unlock` is refused for a project while an operation runs for it
+(see [Releasing a lock manually](commands.md#releasing-a-lock-manually)).
 
 A tool *can act without changes* when one of its mutating commands can
 change infrastructure even though the plan found nothing; a project of
@@ -183,7 +232,8 @@ Details worth knowing:
   keeps `turnip` from passing without turning it red. For a lock, that
   means in progress (or "Expected", before anything on the pull request
   has been applied), with the summary listing the project as `` `web`:
-  not planned, locked by PR #5 ``. A refused override is different:
+  not planned, locked by PR #5 ``. A plan refused because an operation is
+  running shows `` `web`: not planned, apply running `` the same way. A refused override is different:
   changing `turnip.yaml` fixes it, so it is red here and on the project's
   own check.
 - **Whether a no-change plan needs an apply depends on the tool.** A plan
@@ -219,6 +269,8 @@ Details worth knowing:
   | the Runner Job was refused | `Runner Job could not be created` |
   | timed out | what turnip found, e.g. `Job ...: container stuck (ImagePullBackOff)` |
   | a plan waiting on another pull request's lock | `queued`: `locked by PR #5, re-plan once it's released` |
+  | a plan refused because an operation is running for the project | `queued`: `apply running, re-plan once it finishes` |
+  | a plan refused because the base branch could not be read | `base branch could not be read` |
   | `turnip.yaml` asks for an override the Server doesn't permit | `runner.serviceAccount is not permitted`, `clone.submodules is not permitted` |
   | turnip failed before the Runner started | `lock could not be acquired`, `operation could not be recorded`, `Runner Job could not be built` |
 
@@ -238,7 +290,8 @@ Details worth knowing:
   that changed nothing still shows `no changes`, exactly as a plan does.
 
   **A queued check is not a failure.** The plan did not run because
-  another pull request holds the project's lock, which is nothing this
+  another pull request holds the project's lock (or, for `apply running,
+  re-plan once it finishes`, because an operation is still running), which is nothing this
   pull request's author can fix, so the check waits rather than turning
   red. When the holder is unknown the title reads `locked by another pull
   request, re-plan once it's released`. **turnip does not re-plan on its

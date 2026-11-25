@@ -2,6 +2,7 @@ package orchestrator
 
 import (
 	"context"
+	"encoding/json"
 	"testing"
 	"time"
 
@@ -11,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ivanvc/turnip/internal/github"
+	"github.com/ivanvc/turnip/internal/lock"
 )
 
 func newTestRedisClient(t *testing.T) *redis.Client {
@@ -26,6 +28,16 @@ func newTestRedisClient(t *testing.T) *redis.Client {
 func bindFakeRunner(o *Orchestrator) *Orchestrator {
 	if fake, ok := o.jobs.(interface{ reportTo(*Orchestrator) }); ok {
 		fake.reportTo(o)
+	}
+	return bindLockRecords(o)
+}
+
+// bindLockRecords points o's fake lock manager at o's Redis, where it
+// writes each admitted Operation's record, as the real one's admission
+// script does.
+func bindLockRecords(o *Orchestrator) *Orchestrator {
+	if fake, ok := o.locks.(interface{ bindRecords(*redis.Client) }); ok && o.redis != nil {
+		fake.bindRecords(o.redis)
 	}
 	return o
 }
@@ -99,7 +111,7 @@ func (o *Orchestrator) dispatchOnly(ctx context.Context, client github.GitHubCli
 	if fake, ok := o.jobs.(interface{ reportTo(*Orchestrator) }); ok {
 		fake.reportTo(nil)
 	}
-	return o.executeOne(ctx, client, repo, pr, 1, "", 0, target)
+	return o.executeOne(ctx, client, repo, pr, 1, "", 0, newCommandScope(), target)
 }
 
 // runOne is runCommand for a single Target.
@@ -128,4 +140,41 @@ func finalizedResult(t require.TestingT, o *Orchestrator, operationID string, fi
 	results := heldResults(t, o, triggerID)
 	require.Len(t, results, 1, "finalizing adds the Project's result to its trigger, in the same call")
 	return results[0]
+}
+
+// Create seeds rec with the record's expiry, as admission writes it, for a
+// test that reaches a finalizer without dispatching. The Server never
+// creates a record outside admission.
+func (s *recordStore) Create(ctx context.Context, rec *OperationRecord) error {
+	payload, err := json.Marshal(rec)
+	if err != nil {
+		return err
+	}
+	return s.client.Set(ctx, OperationKey(rec.OperationID), payload, OperationTTL).Err()
+}
+
+// testRecords is the record-key function and expiry the Server gives its
+// lock manager.
+var testRecords = lock.Records{Key: OperationKey, TTL: OperationTTL}
+
+// testAdmission is an admission of a fresh Operation named operation,
+// for a test that drives the lock manager directly.
+func testAdmission(operation string) lock.Admission {
+	id := uuid.NewString()
+	return lock.Admission{
+		Running: lock.RunningOperation{ID: id, Operation: operation},
+		Record:  []byte(`{"operation_id":"` + id + `","operation":"` + operation + `"}`),
+	}
+}
+
+// acquireIdle takes key's Lock for pr with a plan admission and ends that
+// plan at once, leaving the Lock held in planning with nothing running.
+func acquireIdle(t require.TestingT, locks lock.LockManager, key string, pr int, by string) {
+	ctx := context.Background()
+	a := testAdmission("diff")
+	res, err := locks.AcquireForPlan(ctx, key, pr, by, a)
+	require.NoError(t, err)
+	require.True(t, res.Admitted)
+	_, err = locks.EndOperation(ctx, key, pr, a.Running.ID)
+	require.NoError(t, err)
 }

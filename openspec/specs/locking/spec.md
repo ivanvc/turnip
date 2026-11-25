@@ -93,7 +93,7 @@ A plan has something to apply when it reported any addition, change or destructi
 ### Requirement: A new plan supersedes the stored plan when it is dispatched
 Dispatching a plan for a Project whose Lock is `plan_ready` SHALL move it to `plan_stale` at once, before the Runner reports, so that no mutating command can be admitted against the previous plan while the new one runs. The supersession itself SHALL NOT be announced; the new plan's own result says what it found, and a failing re-plan announces that the stored plan is still unusable.
 
-Known issue: a push invalidates only the plans of Projects the automatic plan matched; Projects planned by name or `*` outside `whenModified`, and all Projects on a draft, keep `plan_ready` across a push. Fix proposed in change `fix-plan-survives-push`.
+Known issue: a push invalidates only the plans of Projects the automatic plan matched; Projects planned by name or `*` outside `whenModified`, and all Projects on a draft, keep `plan_ready` across a push, and a mutating command then runs on the new head with the earlier commit's plan. Fix proposed in change `fix-concurrent-operations`, which runs it at the plan's commit instead.
 
 #### Scenario: A push re-plans a matched Project
 - **WHEN** `web` has a `plan_ready` Lock and a push changes a file its `whenModified` matches
@@ -132,7 +132,7 @@ A mutating command (any Operation other than the tool's plan) SHALL run only whe
 
 Refusals decided before the Lock is consulted (arguments on a mutating command, unmet mutation requirements, a refused override) leave no trace on the Lock; they belong to the `commands`, `authorization` and `runner-access` capabilities.
 
-Known issue: two mutating commands for one Project are both admitted, since the Lock stays `plan_ready` until a result arrives. Fix proposed in change `fix-concurrent-mutations`.
+Known issue: an Operation for a Project is admitted while another from the same pull request runs: a plan whatever the Lock's state, and a mutating command while the Lock stays `plan_ready` until a result arrives. A mutating command also runs on the head commit, whatever commit its plan was made at. Fix proposed in change `fix-concurrent-operations`.
 
 #### Scenario: Apply after a successful plan
 - **WHEN** `/turnip apply web` is commented and this pull request holds `web`'s Lock in `plan_ready` with a recorded digest

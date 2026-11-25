@@ -132,6 +132,11 @@ func (f *fakeCommentEventClient) GetFile(ctx context.Context, owner, repo, path,
 	}
 	return data, nil
 }
+
+// GetBranchHead answers the base branch's tip a plan merges.
+func (f *fakeCommentEventClient) GetBranchHead(context.Context, string, string, string) (string, error) {
+	return testBaseSHA, nil
+}
 func (f *fakeCommentEventClient) PostComment(ctx context.Context, owner, repo string, prNumber int, body string) (*github.PostedComment, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -244,7 +249,7 @@ func TestHandleIssueComment_ForeignPullRequestIsRefused(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			var acquired int
 			locks := &fakeLockManager{
-				acquireLockFunc: func(ctx context.Context, projectKey string, prNumber int, url, lockedBy string) (bool, error) {
+				acquireLockFunc: func(ctx context.Context, projectKey string, prNumber int, lockedBy string) (bool, error) {
 					acquired++
 					return true, nil
 				},
@@ -313,7 +318,7 @@ func TestHandleIssueComment_SequentialCommandsOrdered(t *testing.T) {
 	var mu sync.Mutex
 	var order []string
 	locks := &fakeLockManager{
-		acquireLockFunc: func(ctx context.Context, projectKey string, prNumber int, url, lockedBy string) (bool, error) {
+		acquireLockFunc: func(ctx context.Context, projectKey string, prNumber int, lockedBy string) (bool, error) {
 			mu.Lock()
 			order = append(order, "acquire")
 			mu.Unlock()

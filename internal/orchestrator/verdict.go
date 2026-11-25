@@ -131,6 +131,9 @@ func outcomeText(e ProjectEntry) string {
 		if e.BlockedBy != 0 {
 			return fmt.Sprintf("not planned, locked by PR #%d", e.BlockedBy)
 		}
+		if e.Running != "" {
+			return fmt.Sprintf("not planned, %s running", e.Running)
+		}
 		return "not planned"
 	case OutcomeApplied:
 		return "applied"

@@ -26,7 +26,7 @@ type Config struct {
 	Operation   string
 	RepoURL     string
 	CommitSHA   string
-	BaseRef     string
+	BaseCommit  string
 	ToolConfig  map[string]string
 	ExtraArgs   []string
 	PlanData    []byte
@@ -101,7 +101,6 @@ func ConfigFromEnv(env func(string) string) (Config, error) {
 		{"TURNIP_OPERATION", &cfg.Operation},
 		{"TURNIP_REPO_URL", &cfg.RepoURL},
 		{"TURNIP_COMMIT_SHA", &cfg.CommitSHA},
-		{"TURNIP_BASE_REF", &cfg.BaseRef},
 		// Required on every container that reaches the Server: without it
 		// the Runner presents nothing and the Server refuses the stream.
 		// Failing here says which variable is absent; failing later says
@@ -126,6 +125,10 @@ func ConfigFromEnv(env func(string) string) (Config, error) {
 	// containers and deliberately absent from others — requiring them
 	// would make the Runner refuse to start in exactly the Jobs turnip
 	// builds.
+
+	// Empty when the pull request names no base branch, in which case the
+	// clone checks out the commit alone rather than merging anything.
+	cfg.BaseCommit = env("TURNIP_BASE_SHA")
 
 	// Set only under the copy-out strategy. Under run-in-image the tool is
 	// already on the vendor image's own PATH, and pathWithToolsDir leaves

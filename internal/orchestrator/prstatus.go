@@ -92,13 +92,15 @@ func prStatusKey(ref prRef) string {
 
 // ProjectEntry is one Project's field in the record. Operation is carried
 // so the summary can name the Project_Check. BlockedBy (on not_planned:
-// the pull request holding the Lock, when known) and Setting (on refused:
-// the override not permitted) are omitempty, so an entry written before
-// they existed decodes unchanged.
+// the pull request holding the Lock, when known), Running (on not_planned:
+// the Operation running for the Project) and Setting (on refused: the
+// override not permitted) are omitempty, so an entry written before they
+// existed decodes unchanged.
 type ProjectEntry struct {
 	Outcome   Outcome `json:"outcome"`
 	Operation string  `json:"operation,omitempty"`
 	BlockedBy int     `json:"blocked_by,omitempty"`
+	Running   string  `json:"running,omitempty"`
 	Setting   string  `json:"setting,omitempty"`
 }
 

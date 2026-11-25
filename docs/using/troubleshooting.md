@@ -77,6 +77,23 @@ instead of a plan or apply running.
   manual `/turnip unlock`. If a PR is abandoned without being closed, its
   locks stay held until someone unlocks them.
 
+## An operation is already running
+
+**Symptom**: a project's row in the comment reads `` `apply` is already
+running for this project; try again once it finishes `` (with `diff`, or
+the tool's other operation, in place of `apply`). A plan, automatic or
+commented, refused this way has a queued check titled `apply running, re-plan once
+it finishes`, and the `turnip` check shows the project as `not planned,
+apply running`.
+
+Only one operation runs for a project at a time, and turnip does not
+queue the second (another pull request is kept out by the lock, as
+always). Wait for the running operation to finish, then comment the
+command again (or push, for an automatic plan). A running operation
+always ends: a Runner that never reports is finalized by its deadline.
+`/turnip unlock` keeps the lock meanwhile, listing the project under
+`Not unlocked (an operation is running, unlock once it finishes):`.
+
 ## Reading a failed check's title
 
 **Symptom**: a per-project check (`turnip/diff/web`) failed. Its title says
@@ -162,6 +179,37 @@ note says what the failure left in the PR's checks tab.
   [The `turnip` check](#the-turnip-check)). The error names the cause,
   often a GitHub rate limit or outage; if it recurs, ask whoever runs
   turnip.
+
+## A plan refused: the base branch could not be read
+
+**Symptom**: a project's row reads `reading base branch main: <error>`,
+and its check is a failure titled `base branch could not be read`. No
+lock was taken and no Runner started.
+
+turnip could not ask GitHub for the base branch's current commit, which
+is a GitHub API problem rather than anything in the change. Comment the
+plan command again. If it keeps failing, see
+[Operator troubleshooting](../operating/troubleshooting.md).
+
+## An apply refused: the configuration at the plan's commit
+
+**Symptom**: an apply's row reads `reading the configuration at abc1234:
+<error>`.
+
+An apply reads the project's configuration at the commit its plan ran
+at, not the head's. This is refused when that file cannot be read there,
+or no longer declares the project. The error says which. For a transient
+GitHub error, comment the apply again; otherwise re-plan the project.
+
+## An apply fails with `clone failed:` after a force-push
+
+**Symptom**: an apply fails with a message beginning `clone failed:`,
+and the base branch was force-pushed since the plan.
+
+An apply merges the base branch commit its plan merged, and a force-push
+can remove that commit from the base branch so it can no longer be
+fetched. The apply does not run. Re-plan the project (`/turnip diff
+<project>`), then apply the new plan.
 
 ## A tool stopped for silence
 

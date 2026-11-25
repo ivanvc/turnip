@@ -53,7 +53,7 @@ func TestKind_JobDeadline(t *testing.T) {
 		Operation:    "plan",
 		RepoURL:      "https://github.com/example/project.git",
 		CommitSHA:    "abc123",
-		BaseRef:      "main",
+		BaseCommit:   "def456",
 		ServerAddr:   "turnip-server:9090",
 		RunnerImage:  secretsTestImage,
 		Provisioning: provisioning.Spec{Strategy: provisioning.CopyOut, Image: "hashicorp/terraform", BinaryPath: "/bin/terraform"},

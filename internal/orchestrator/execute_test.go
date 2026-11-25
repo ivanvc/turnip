@@ -26,8 +26,16 @@ import (
 
 // fakeLockManager is a scriptable lock.LockManager. Every method defaults
 // to a harmless zero behavior unless its corresponding func field is set.
+//
+// The func fields predate the running Operation and the snapshot, and keep
+// scripting what they always did: acquireForPlanFunc and acquireLockFunc
+// decide a plan's admission, isLockedByPRFunc whether this pull request
+// holds a Lock, getLockStatusFunc and getPlanFunc what a mutating
+// command's snapshot reads, applyFunc every Lock event (an unlock and a
+// close included), storePlanFunc and releaseLockFunc witness a plan
+// recorded and a Lock released.
 type fakeLockManager struct {
-	acquireLockFunc   func(ctx context.Context, projectKey string, prNumber int, url, lockedBy string) (bool, error)
+	acquireLockFunc   func(ctx context.Context, projectKey string, prNumber int, lockedBy string) (bool, error)
 	storePlanFunc     func(ctx context.Context, projectKey string, prNumber int, plan lock.PlanRecord) error
 	getPlanFunc       func(ctx context.Context, projectKey string, prNumber int) (lock.PlanRecord, error)
 	releaseLockFunc   func(ctx context.Context, projectKey string, prNumber int) error
@@ -35,8 +43,25 @@ type fakeLockManager struct {
 	isLockedByPRFunc  func(ctx context.Context, projectKey string, prNumber int) (bool, error)
 	listLocksFunc     func(ctx context.Context, keyPrefix string) ([]lock.ListedLock, error)
 
-	acquireForPlanFunc func(ctx context.Context, projectKey string, prNumber int, url, lockedBy string) (bool, lock.Transition, error)
+	acquireForPlanFunc func(ctx context.Context, projectKey string, prNumber int, lockedBy string) (bool, lock.Transition, error)
 	applyFunc          func(ctx context.Context, projectKey string, prNumber int, ev lock.Event, plan *lock.PlanRecord) (lock.Transition, error)
+
+	// holder is the pull request a snapshot reports as holding a Lock no
+	// plan was admitted for here. Zero means testPR.
+	holder int
+
+	// planCommit is the commit a snapshot's plan ran at when the scripted
+	// plan names none, with testBaseSHA merged in; testPR's head when
+	// empty. The real lock manager reads a plan without a commit as no
+	// plan, so scripted plans written before commits were recorded are
+	// given one here rather than each test restating it.
+	planCommit string
+
+	// rdb is where admission writes the Operation Record, as the real
+	// lock manager does in its admission script, and where a running
+	// Operation's liveness is read. bindFakeRunner sets it to the
+	// orchestrator's Redis.
+	rdb *redis.Client
 
 	// states models just enough of a real Lock for the transition table to
 	// be exercised rather than restated. An unseen key is StatePlanning:
@@ -45,35 +70,212 @@ type fakeLockManager struct {
 	// is actually in.
 	mu      sync.Mutex
 	states  map[string]lock.LockState
+	holders map[string]int
+	running map[string]lock.RunningOperation
 	applied []lock.Event
 }
 
-func (f *fakeLockManager) AcquireForPlan(ctx context.Context, projectKey string, prNumber int, url, lockedBy string) (bool, lock.Transition, error) {
+// bindRecords gives the fake the Redis its admissions write records to.
+func (f *fakeLockManager) bindRecords(rdb *redis.Client) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.rdb = rdb
+}
+
+// writeRecordScript writes an admitted Operation's record through EVAL, as
+// the real admission script does, so a test failing plain SETs of records
+// fails the record's later update rather than its admission.
+const writeRecordScript = `redis.call('SET', KEYS[1], ARGV[1], 'PX', ARGV[2]) return 1`
+
+// admit records a as running on projectKey and writes its record. Callers
+// hold f.mu.
+func (f *fakeLockManager) admit(ctx context.Context, projectKey string, prNumber int, a lock.Admission) error {
+	if f.rdb != nil {
+		if err := f.rdb.Eval(ctx, writeRecordScript, []string{OperationKey(a.Running.ID)}, a.Record, OperationTTL.Milliseconds()).Err(); err != nil {
+			return err
+		}
+	}
+	if f.running == nil {
+		f.running = make(map[string]lock.RunningOperation)
+	}
+	f.running[projectKey] = a.Running
+	if f.holders == nil {
+		f.holders = make(map[string]int)
+	}
+	f.holders[projectKey] = prNumber
+	return nil
+}
+
+// live reports the Operation running on projectKey while its record
+// exists. Callers hold f.mu.
+func (f *fakeLockManager) live(ctx context.Context, projectKey string) *lock.RunningOperation {
+	r, ok := f.running[projectKey]
+	if !ok || f.rdb == nil {
+		return nil
+	}
+	if n, err := f.rdb.Exists(ctx, OperationKey(r.ID)).Result(); err != nil || n == 0 {
+		return nil
+	}
+	return &r
+}
+
+// end clears operationID as projectKey's running Operation, when it is.
+// Lenient where the real one is not: a test seeding a record by hand
+// reaches HandleResult for an Operation this fake never admitted.
+func (f *fakeLockManager) end(projectKey, operationID string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if r, ok := f.running[projectKey]; ok && r.ID == operationID {
+		delete(f.running, projectKey)
+	}
+}
+
+func (f *fakeLockManager) AcquireForPlan(ctx context.Context, projectKey string, prNumber int, lockedBy string, a lock.Admission) (lock.AdmitResult, error) {
 	if f.acquireForPlanFunc != nil {
-		return f.acquireForPlanFunc(ctx, projectKey, prNumber, url, lockedBy)
+		ok, tr, err := f.acquireForPlanFunc(ctx, projectKey, prNumber, lockedBy)
+		if err != nil {
+			return lock.AdmitResult{}, err
+		}
+		if !ok {
+			return lock.AdmitResult{HeldBy: f.heldBy(ctx, projectKey)}, nil
+		}
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		if err := f.admit(ctx, projectKey, prNumber, a); err != nil {
+			return lock.AdmitResult{}, err
+		}
+		return lock.AdmitResult{Admitted: true, Transition: tr}, nil
 	}
 	// Honor a test that only scripted the older acquire, so existing
 	// contention tests keep meaning what they meant.
 	if f.acquireLockFunc != nil {
-		ok, err := f.acquireLockFunc(ctx, projectKey, prNumber, url, lockedBy)
-		if err != nil || !ok {
-			return ok, lock.Transition{}, err
+		ok, err := f.acquireLockFunc(ctx, projectKey, prNumber, lockedBy)
+		if err != nil {
+			return lock.AdmitResult{}, err
+		}
+		if !ok {
+			return lock.AdmitResult{HeldBy: f.heldBy(ctx, projectKey)}, nil
 		}
 	}
 
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	from, seen := f.state(projectKey)
-	if !seen {
-		f.setState(projectKey, lock.StatePlanning)
-		return true, lock.Transition{To: lock.StatePlanning}, nil
+	if r := f.live(ctx, projectKey); r != nil {
+		return lock.AdmitResult{Running: r}, nil
 	}
-	tr, _ := lock.ApplyEvent(from, lock.EventPlanDispatched)
+	from, seen := f.state(projectKey)
+	tr := lock.Transition{To: lock.StatePlanning}
+	if seen {
+		tr, _ = lock.ApplyEvent(from, lock.EventPlanDispatched)
+	}
+	if err := f.admit(ctx, projectKey, prNumber, a); err != nil {
+		return lock.AdmitResult{}, err
+	}
 	f.setState(projectKey, tr.To)
-	return true, tr, nil
+	return lock.AdmitResult{Admitted: true, Transition: tr}, nil
 }
 
-func (f *fakeLockManager) Apply(ctx context.Context, projectKey string, prNumber int, ev lock.Event, plan *lock.PlanRecord) (lock.Transition, error) {
+// heldBy is the holder a refused plan names, read as the orchestrator
+// used to read it: from the Lock's status, 0 when it cannot be read.
+func (f *fakeLockManager) heldBy(ctx context.Context, projectKey string) int {
+	status, err := f.GetLockStatus(ctx, projectKey)
+	if err != nil || status == nil || !status.Locked {
+		return 0
+	}
+	return status.PRNumber
+}
+
+// Snapshot reads what the older scripting says: whether the holder holds
+// the Lock, its status, and its plan. A snapshot names the holder (the
+// pull request a plan was admitted for, holder, or testPR) rather than
+// the status's PR number, which the default status fixes at 99 for the
+// unlock tests.
+func (f *fakeLockManager) Snapshot(ctx context.Context, projectKey string) (*lock.Snapshot, error) {
+	f.mu.Lock()
+	pr, ok := f.holders[projectKey]
+	if !ok {
+		pr = f.holder
+	}
+	if pr == 0 {
+		pr = testPR.Number
+	}
+	running := f.live(ctx, projectKey)
+	f.mu.Unlock()
+
+	if f.isLockedByPRFunc != nil {
+		held, err := f.isLockedByPRFunc(ctx, projectKey, pr)
+		if err != nil {
+			return nil, err
+		}
+		if !held {
+			return nil, nil
+		}
+	}
+	status, err := f.GetLockStatus(ctx, projectKey)
+	if err != nil {
+		return nil, err
+	}
+	if status == nil || !status.Locked {
+		return nil, nil
+	}
+	snap := &lock.Snapshot{Status: *status, Running: running}
+	snap.Status.PRNumber = pr
+	snap.Status.Running = running
+	if status.State == lock.StatePlanReady {
+		plan := lock.PlanRecord{Data: []byte("plan-data"), ImageDigest: testImageDigest}
+		if f.getPlanFunc != nil {
+			plan, err = f.getPlanFunc(ctx, projectKey, pr)
+			if errors.Is(err, errNoPlan) {
+				return snap, nil
+			}
+			if err != nil {
+				return nil, err
+			}
+		}
+		if plan.Commit == "" {
+			plan.Commit, plan.BaseCommit = f.planCommit, testBaseSHA
+			if plan.Commit == "" {
+				plan.Commit = testPR.HeadSHA
+			}
+		}
+		snap.Plan = &plan
+	}
+	return snap, nil
+}
+
+func (f *fakeLockManager) AdmitMutating(ctx context.Context, projectKey string, prNumber int, s *lock.Snapshot, a lock.Admission) (lock.AdmitResult, error) {
+	switch {
+	case s == nil:
+		return lock.AdmitResult{}, nil
+	case s.Status.PRNumber != prNumber:
+		return lock.AdmitResult{HeldBy: s.Status.PRNumber}, nil
+	case s.Running != nil:
+		return lock.AdmitResult{Running: s.Running}, nil
+	case s.Status.State != lock.StatePlanReady || s.Plan == nil:
+		return lock.AdmitResult{}, nil
+	}
+
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	// Another admission since the snapshot is the one move this fake can
+	// see.
+	if f.live(ctx, projectKey) != nil {
+		return lock.AdmitResult{}, lock.ErrLockMoved
+	}
+	if err := f.admit(ctx, projectKey, prNumber, a); err != nil {
+		return lock.AdmitResult{}, err
+	}
+	return lock.AdmitResult{Admitted: true}, nil
+}
+
+func (f *fakeLockManager) Apply(ctx context.Context, projectKey string, prNumber int, operationID string, ev lock.Event, plan *lock.PlanRecord) (lock.Transition, error) {
+	f.end(projectKey, operationID)
+	return f.event(ctx, projectKey, prNumber, ev, plan)
+}
+
+// event takes ev through the transition table, as Apply did before events
+// named their Operation.
+func (f *fakeLockManager) event(ctx context.Context, projectKey string, prNumber int, ev lock.Event, plan *lock.PlanRecord) (lock.Transition, error) {
 	if f.applyFunc != nil {
 		return f.applyFunc(ctx, projectKey, prNumber, ev, plan)
 	}
@@ -108,6 +310,7 @@ func (f *fakeLockManager) Apply(ctx context.Context, projectKey string, prNumber
 			}
 		}
 		delete(f.states, projectKey)
+		delete(f.holders, projectKey)
 		return tr, nil
 	}
 
@@ -118,6 +321,32 @@ func (f *fakeLockManager) Apply(ctx context.Context, projectKey string, prNumber
 	}
 	f.setState(projectKey, tr.To)
 	return tr, nil
+}
+
+func (f *fakeLockManager) EndOperation(ctx context.Context, projectKey string, prNumber int, operationID string) (lock.Transition, error) {
+	f.end(projectKey, operationID)
+	return lock.Transition{}, nil
+}
+
+func (f *fakeLockManager) Unlock(ctx context.Context, projectKey string, prNumber int) (lock.Transition, *lock.RunningOperation, error) {
+	return f.release(ctx, projectKey, prNumber, lock.EventUnlocked)
+}
+
+func (f *fakeLockManager) ReleaseOnClose(ctx context.Context, projectKey string, prNumber int) (lock.Transition, *lock.RunningOperation, error) {
+	return f.release(ctx, projectKey, prNumber, lock.EventPullRequestClosed)
+}
+
+// release leaves a Lock with a live running Operation held and names the
+// Operation; otherwise it takes ev as any other event.
+func (f *fakeLockManager) release(ctx context.Context, projectKey string, prNumber int, ev lock.Event) (lock.Transition, *lock.RunningOperation, error) {
+	f.mu.Lock()
+	running := f.live(ctx, projectKey)
+	f.mu.Unlock()
+	if running != nil {
+		return lock.Transition{}, running, nil
+	}
+	tr, err := f.event(ctx, projectKey, prNumber, ev, nil)
+	return tr, nil, err
 }
 
 // state reports the modeled state and whether the key was known. Callers
@@ -146,30 +375,6 @@ func (f *fakeLockManager) setState(projectKey string, s lock.LockState) {
 	f.states[projectKey] = s
 }
 
-func (f *fakeLockManager) AcquireLock(ctx context.Context, projectKey string, prNumber int, url, lockedBy string) (bool, error) {
-	if f.acquireLockFunc != nil {
-		return f.acquireLockFunc(ctx, projectKey, prNumber, url, lockedBy)
-	}
-	return true, nil
-}
-func (f *fakeLockManager) StorePlan(ctx context.Context, projectKey string, prNumber int, plan lock.PlanRecord) error {
-	if f.storePlanFunc != nil {
-		return f.storePlanFunc(ctx, projectKey, prNumber, plan)
-	}
-	return nil
-}
-func (f *fakeLockManager) GetPlan(ctx context.Context, projectKey string, prNumber int) (lock.PlanRecord, error) {
-	if f.getPlanFunc != nil {
-		return f.getPlanFunc(ctx, projectKey, prNumber)
-	}
-	return lock.PlanRecord{Data: []byte("plan-data"), ImageDigest: testImageDigest}, nil
-}
-func (f *fakeLockManager) ReleaseLock(ctx context.Context, projectKey string, prNumber int) error {
-	if f.releaseLockFunc != nil {
-		return f.releaseLockFunc(ctx, projectKey, prNumber)
-	}
-	return nil
-}
 func (f *fakeLockManager) GetLockStatus(ctx context.Context, projectKey string) (*lock.LockStatus, error) {
 	if f.getLockStatusFunc != nil {
 		return f.getLockStatusFunc(ctx, projectKey)
@@ -185,13 +390,7 @@ func (f *fakeLockManager) GetLockStatus(ctx context.Context, projectKey string) 
 	if !seen {
 		state = lock.StatePlanReady
 	}
-	return &lock.LockStatus{Locked: true, PRNumber: 99, State: state}, nil
-}
-func (f *fakeLockManager) IsLockedByPR(ctx context.Context, projectKey string, prNumber int) (bool, error) {
-	if f.isLockedByPRFunc != nil {
-		return f.isLockedByPRFunc(ctx, projectKey, prNumber)
-	}
-	return true, nil
+	return &lock.LockStatus{Locked: true, PRNumber: 99, State: state, Running: f.live(ctx, projectKey)}, nil
 }
 
 // ListLocks returns the Locks the fake models whose key begins with
@@ -214,6 +413,10 @@ func (f *fakeLockManager) ListLocks(ctx context.Context, keyPrefix string) ([]lo
 
 var _ lock.LockManager = (*fakeLockManager)(nil)
 
+// errNoPlan is what a getPlanFunc returns for a Lock with no plan record,
+// which the snapshot reads as a Lock without a plan.
+var errNoPlan = errors.New("fake: no plan recorded")
+
 // fakeExecuteClient is a minimal github.GitHubClient for execute.go's
 // needs: CreateCheckRun, UpdateCheckRun, GenerateInstallationToken.
 type fakeExecuteClient struct {
@@ -221,6 +424,10 @@ type fakeExecuteClient struct {
 	createCheckRunErr error
 	updateCheckRunErr error
 	generateTokenErr  error
+	// baseHead is the base branch's tip GetBranchHead answers, testBaseSHA
+	// when empty; baseHeadErr fails the read instead.
+	baseHead    string
+	baseHeadErr error
 	// gitmodules is served by GetFile for .gitmodules; absent means the
 	// repository declares no submodules. Read-only after construction.
 	gitmodules           []byte
@@ -276,6 +483,17 @@ func (f *fakeExecuteClient) GetFile(_ context.Context, _, _, path, _ string) ([]
 		return f.gitmodules, nil
 	}
 	return nil, github.ErrFileNotFound
+}
+
+// GetBranchHead answers the base branch's tip a plan merges.
+func (f *fakeExecuteClient) GetBranchHead(_ context.Context, _, _, _ string) (string, error) {
+	if f.baseHeadErr != nil {
+		return "", f.baseHeadErr
+	}
+	if f.baseHead != "" {
+		return f.baseHead, nil
+	}
+	return testBaseSHA, nil
 }
 
 func (f *fakeExecuteClient) GenerateInstallationToken(ctx context.Context, scope github.TokenScope) (github.InstallationToken, error) {
@@ -425,6 +643,9 @@ func testHelmfileTarget() Target {
 var testRepo = github.Repository{Owner: "owner", Name: "repo", URL: "https://github.com/owner/repo"}
 var testPR = github.PullRequest{Number: 42, HeadSHA: "abc123", BaseRef: "main"}
 
+// testBaseSHA is the tip of testPR's base branch the fakes report.
+const testBaseSHA = "base000"
+
 // jobEnvValue reads one environment value off a built Job, searching both
 // the init and main containers — the Job's own environment is the only
 // place a replayed scope is observable end to end.
@@ -547,7 +768,7 @@ func TestExecuteOne_PlanStillAcceptsArguments(t *testing.T) {
 
 func TestExecuteOne_PlanLockConflictIsRejected(t *testing.T) {
 	locks := &fakeLockManager{
-		acquireLockFunc: func(ctx context.Context, projectKey string, prNumber int, url, lockedBy string) (bool, error) {
+		acquireLockFunc: func(ctx context.Context, projectKey string, prNumber int, lockedBy string) (bool, error) {
 			return false, nil
 		},
 		getLockStatusFunc: func(ctx context.Context, projectKey string) (*lock.LockStatus, error) {
@@ -568,20 +789,15 @@ func TestExecuteOne_PlanLockConflictIsRejected(t *testing.T) {
 	assert.InDelta(t, lockBefore+1, scrapeMetric(t, "turnip_lock_attempts_total", map[string]string{"outcome": "rejected"}), 0.0001)
 }
 
-// Requirement 7.2: the refusal names the blocking pull request *and*
-// links to it. The URL was always present in the status being read — only
-// the number reached the comment.
+// Requirement 7.2: the refusal names the blocking pull request, which the
+// comment renders as #N for GitHub to link.
 func TestExecuteOne_PlanLockConflictCarriesTheBlockingPullRequest(t *testing.T) {
 	locks := &fakeLockManager{
-		acquireLockFunc: func(ctx context.Context, projectKey string, prNumber int, url, lockedBy string) (bool, error) {
+		acquireLockFunc: func(ctx context.Context, projectKey string, prNumber int, lockedBy string) (bool, error) {
 			return false, nil
 		},
 		getLockStatusFunc: func(ctx context.Context, projectKey string) (*lock.LockStatus, error) {
-			return &lock.LockStatus{
-				Locked:         true,
-				PRNumber:       7,
-				PullRequestURL: "https://github.com/owner/repo/pull/7",
-			}, nil
+			return &lock.LockStatus{Locked: true, PRNumber: 7}, nil
 		},
 	}
 	o, _ := testOrchestrator(t, locks, &fakeJobCreator{t: t})
@@ -590,7 +806,6 @@ func TestExecuteOne_PlanLockConflictCarriesTheBlockingPullRequest(t *testing.T) 
 
 	require.NotNil(t, result.BlockedBy, "a contended lock must identify its holder")
 	assert.Equal(t, 7, result.BlockedBy.Number)
-	assert.Equal(t, "https://github.com/owner/repo/pull/7", result.BlockedBy.URL)
 }
 
 // Requirement 5.3: a holder that cannot be determined is reported without
@@ -598,7 +813,7 @@ func TestExecuteOne_PlanLockConflictCarriesTheBlockingPullRequest(t *testing.T) 
 // stops there.
 func TestExecuteOne_PlanLockConflictWithUnknownHolderInventsNothing(t *testing.T) {
 	locks := &fakeLockManager{
-		acquireLockFunc: func(ctx context.Context, projectKey string, prNumber int, url, lockedBy string) (bool, error) {
+		acquireLockFunc: func(ctx context.Context, projectKey string, prNumber int, lockedBy string) (bool, error) {
 			return false, nil
 		},
 		getLockStatusFunc: func(ctx context.Context, projectKey string) (*lock.LockStatus, error) {
@@ -633,7 +848,7 @@ func TestExecuteOne_ApplyWithoutLockIsRejected(t *testing.T) {
 func TestExecuteOne_ApplyWithoutPlanDataIsRejected(t *testing.T) {
 	locks := &fakeLockManager{
 		getPlanFunc: func(ctx context.Context, projectKey string, prNumber int) (lock.PlanRecord, error) {
-			return lock.PlanRecord{}, lock.ErrNoPlan
+			return lock.PlanRecord{}, errNoPlan
 		},
 	}
 	o, _ := testOrchestrator(t, locks, &fakeJobCreator{t: t})
@@ -688,7 +903,7 @@ func TestExecuteOne_SuccessfulPlanPublishesResult(t *testing.T) {
 	assert.InDelta(t, durationCountBefore+1, scrapeMetric(t, "turnip_operation_duration_seconds", map[string]string{"tool": "helmfile", "operation": "diff"}), 0.0001)
 }
 
-func TestExecuteOne_JobCarriesPullRequestBaseRef(t *testing.T) {
+func TestExecuteOne_PlanJobCarriesTheHeadAndTheBaseBranchTip(t *testing.T) {
 	locks := &fakeLockManager{}
 	jobsClient := &fakeJobCreator{t: t, result: github.ProjectResult{Success: true}}
 	o, _ := testOrchestrator(t, locks, jobsClient)
@@ -703,7 +918,8 @@ func TestExecuteOne_JobCarriesPullRequestBaseRef(t *testing.T) {
 	for _, e := range job.Spec.Template.Spec.Containers[0].Env {
 		env[e.Name] = e.Value
 	}
-	assert.Equal(t, testPR.BaseRef, env["TURNIP_BASE_REF"])
+	assert.Equal(t, testPR.HeadSHA, env["TURNIP_COMMIT_SHA"])
+	assert.Equal(t, testBaseSHA, env["TURNIP_BASE_SHA"], "a plan merges the base branch's tip, read at dispatch")
 }
 
 // provisionedPlugin overrides a fake's Provisioning, so a test can tell

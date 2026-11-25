@@ -399,7 +399,7 @@ func (o *Orchestrator) handleUnlock(ctx context.Context, cmd *github.TriggerComm
 		}
 	}
 
-	var unlocked, heldByOther []string
+	var unlocked, heldByOther, stillRunning []string
 	for _, h := range found {
 		key := projectKey(repo.Owner, repo.Name, h.name)
 		if h.status.PRNumber != prNumber {
@@ -409,8 +409,12 @@ func (o *Orchestrator) handleUnlock(ctx context.Context, cmd *github.TriggerComm
 		// Through the transition table like every other lifecycle change.
 		// It also guards the race in which the lock changed hands since
 		// the read.
-		tr, err := o.locks.Apply(ctx, key, prNumber, lock.EventUnlocked, nil)
+		tr, running, err := o.locks.Unlock(ctx, key, prNumber)
 		switch {
+		case err == nil && running != nil:
+			// An Operation is running under the Lock, so it stays held.
+			slog.InfoContext(ctx, "lock not released via unlock command: an operation is running", "lock_key", key, "pr_number", prNumber, "operation_id", running.ID, "operation", running.Operation)
+			stillRunning = append(stillRunning, fmt.Sprintf("%s (%s)", h.name, running.Operation))
 		case err == nil && tr.Released:
 			slog.InfoContext(ctx, "lock released via unlock command", "lock_key", key, "pr_number", prNumber, "actor", author)
 			unlocked = append(unlocked, h.name)
@@ -438,6 +442,12 @@ func (o *Orchestrator) handleUnlock(ctx context.Context, cmd *github.TriggerComm
 	if len(heldByOther) > 0 {
 		body += "\nNot unlocked (held by a different PR):\n"
 		for _, name := range heldByOther {
+			body += fmt.Sprintf("- %s\n", name)
+		}
+	}
+	if len(stillRunning) > 0 {
+		body += "\nNot unlocked (an operation is running, unlock once it finishes):\n"
+		for _, name := range stillRunning {
 			body += fmt.Sprintf("- %s\n", name)
 		}
 	}

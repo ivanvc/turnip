@@ -34,17 +34,13 @@ func TestHandleIssueComment_UnlockWithInvalidConfigurationAgainstRedis(t *testin
 		t.Run(tc.name, func(t *testing.T) {
 			ctx := context.Background()
 			o := testCommentOrchestrator(t, nil)
-			locks := lock.NewRedisLockManager(o.redis)
+			locks := lock.NewRedisLockManager(o.redis, testRecords)
 			o.locks = locks
 			client := &fakeCommentEventClient{permission: "write", pr: openPR()}
 			client.files = map[string][]byte{"turnip.yaml": []byte(disallowedImageYAML)}
 
-			ok, _, err := locks.AcquireForPlan(ctx, "owner/repo/web", 42, "https://example.test/pull/42", "alice")
-			require.NoError(t, err)
-			require.True(t, ok)
-			ok, _, err = locks.AcquireForPlan(ctx, "owner/repo/api", 7, "https://example.test/pull/7", "bob")
-			require.NoError(t, err)
-			require.True(t, ok)
+			acquireIdle(t, locks, "owner/repo/web", 42, "alice")
+			acquireIdle(t, locks, "owner/repo/api", 7, "bob")
 
 			require.NoError(t, callHandleIssueComment(o, client, commentEvent(tc.body, "alice")))
 

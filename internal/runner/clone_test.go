@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -93,9 +94,9 @@ func TestClone_TokenNeverAppearsInErrors(t *testing.T) {
 // true); main advances baseCommits further commits past the fork point,
 // the last of which touches base.txt (or shared.txt, when conflicting is
 // true, with different content than feature's). It returns the repo path,
-// feature's HEAD commit SHA, and "main" — the baseRef Clone should merge
+// feature's HEAD commit SHA, and main's tip commit SHA, the base commit Clone should merge
 // in.
-func newDivergingFixture(t *testing.T, baseCommits int, conflicting bool) (repoDir, headSHA, baseRef string) {
+func newDivergingFixture(t *testing.T, baseCommits int, conflicting bool) (repoDir, headSHA, baseCommit string) {
 	t.Helper()
 	repoDir = t.TempDir()
 
@@ -140,14 +141,14 @@ func newDivergingFixture(t *testing.T, baseCommits int, conflicting bool) (repoD
 	}
 	run("commit", "-m", "main change")
 
-	return repoDir, headSHA, "main"
+	return repoDir, headSHA, run("rev-parse", "main")
 }
 
 func TestClone_MergesBaseIntoHead(t *testing.T) {
-	repoDir, headSHA, baseRef := newDivergingFixture(t, 1, false)
+	repoDir, headSHA, baseCommit := newDivergingFixture(t, 1, false)
 
 	dest := filepath.Join(t.TempDir(), "checkout")
-	require.NoError(t, Clone(context.Background(), dest, repoDir, headSHA, baseRef, ""))
+	require.NoError(t, Clone(context.Background(), dest, repoDir, headSHA, baseCommit, ""))
 
 	featureContent, err := os.ReadFile(filepath.Join(dest, "feature.txt"))
 	require.NoError(t, err)
@@ -158,7 +159,7 @@ func TestClone_MergesBaseIntoHead(t *testing.T) {
 	assert.Equal(t, "from-main", string(baseContent))
 }
 
-func TestClone_EmptyBaseRefSkipsMerge(t *testing.T) {
+func TestClone_EmptyBaseCommitSkipsMerge(t *testing.T) {
 	repoDir, headSHA, _ := newDivergingFixture(t, 1, false)
 
 	dest := filepath.Join(t.TempDir(), "checkout")
@@ -169,10 +170,10 @@ func TestClone_EmptyBaseRefSkipsMerge(t *testing.T) {
 }
 
 func TestClone_MergeConflictReturnsDistinguishableError(t *testing.T) {
-	repoDir, headSHA, baseRef := newDivergingFixture(t, 1, true)
+	repoDir, headSHA, baseCommit := newDivergingFixture(t, 1, true)
 
 	dest := filepath.Join(t.TempDir(), "checkout")
-	err := Clone(context.Background(), dest, repoDir, headSHA, baseRef, "")
+	err := Clone(context.Background(), dest, repoDir, headSHA, baseCommit, "")
 
 	require.Error(t, err)
 	var conflictErr *MergeConflictError
@@ -185,10 +186,10 @@ func TestClone_FallsBackToUnshallowFetchWhenHistoryDivergesBeyondDepth(t *testin
 	// point, so the bounded fetch's shallow boundary never reaches it —
 	// only the unshallow fallback (Requirement 5.6) can find the shared
 	// ancestor.
-	repoDir, headSHA, baseRef := newDivergingFixture(t, mergeFetchDepth+10, false)
+	repoDir, headSHA, baseCommit := newDivergingFixture(t, mergeFetchDepth+10, false)
 
 	dest := filepath.Join(t.TempDir(), "checkout")
-	require.NoError(t, Clone(context.Background(), dest, repoDir, headSHA, baseRef, ""))
+	require.NoError(t, Clone(context.Background(), dest, repoDir, headSHA, baseCommit, ""))
 
 	featureContent, err := os.ReadFile(filepath.Join(dest, "feature.txt"))
 	require.NoError(t, err)
@@ -197,4 +198,48 @@ func TestClone_FallsBackToUnshallowFetchWhenHistoryDivergesBeyondDepth(t *testin
 	baseContent, err := os.ReadFile(filepath.Join(dest, "base.txt"))
 	require.NoError(t, err)
 	assert.Equal(t, "from-main", string(baseContent))
+}
+
+// The base is a commit, not a branch name: the fetch carries its SHA into
+// the local base ref, and the merge then runs against that ref.
+func TestClone_FetchesBaseCommitBySHAIntoLocalBaseRef(t *testing.T) {
+	run, calls := recordingGit(func([]string) ([]byte, error) { return nil, nil })
+	const head = "1111111111111111111111111111111111111111"
+	const base = "2222222222222222222222222222222222222222"
+
+	require.NoError(t, cloneWith(context.Background(), run, t.TempDir(), "https://example.com/r.git", head, base, ""))
+
+	var fetch []string
+	merged := false
+	for _, args := range *calls {
+		if slices.Contains(args, "fetch") {
+			fetch = args
+		}
+		if slices.Contains(args, "merge") {
+			merged = true
+		}
+	}
+	require.NotNil(t, fetch)
+	assert.Contains(t, fetch, head+":"+headRef)
+	assert.Contains(t, fetch, base+":"+baseLocalRef)
+	assert.True(t, merged, "the fetched base commit is merged as before")
+}
+
+// A base commit the remote does not have fails like any failed fetch, and
+// the clone container reports it as a clone failure.
+func TestClone_UnfetchableBaseCommitReportsCloneFailed(t *testing.T) {
+	repoDir, headSHA, _ := newDivergingFixture(t, 1, false)
+	missing := strings.Repeat("0", 40)
+
+	dest := filepath.Join(t.TempDir(), "checkout")
+	rep := &fakeReporter{}
+	var stderr safeBuffer
+	cfg := testCloneConfig()
+	cfg.WorkspaceDir = dest
+
+	cfg.RepoURL, cfg.CommitSHA, cfg.BaseCommit = repoDir, headSHA, missing
+	exitCode := runCloneWith(context.Background(), cfg, rep, Clone, &stderr)
+
+	assert.Equal(t, 1, exitCode)
+	assert.True(t, strings.HasPrefix(rep.lastResult.ErrorMessage, "clone failed: "), rep.lastResult.ErrorMessage)
 }

@@ -41,6 +41,11 @@ func (f *fakePRClient) GetFile(ctx context.Context, owner, repo, path, ref strin
 	return data, nil
 }
 
+// GetBranchHead answers the base branch's tip a plan merges.
+func (f *fakePRClient) GetBranchHead(context.Context, string, string, string) (string, error) {
+	return testBaseSHA, nil
+}
+
 func (f *fakePRClient) GetModifiedFiles(ctx context.Context, owner, repo string, prNumber int) ([]string, error) {
 	return f.modifiedFiles, nil
 }
@@ -98,7 +103,7 @@ func testPullRequestOrchestrator(t *testing.T) (*Orchestrator, *redis.Client) {
 		triggers: newTriggerStore(client),
 		redis:    client,
 	}
-	return o, client
+	return bindLockRecords(o), client
 }
 
 func TestHandlePlanTrigger_MatchedProjectExecutesAndPosts(t *testing.T) {
@@ -152,7 +157,7 @@ func TestHandlePullRequest_ForeignPullRequestIsRefused(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			var acquired int
 			locks := &fakeLockManager{
-				acquireLockFunc: func(ctx context.Context, projectKey string, prNumber int, url, lockedBy string) (bool, error) {
+				acquireLockFunc: func(ctx context.Context, projectKey string, prNumber int, lockedBy string) (bool, error) {
 					acquired++
 					return true, nil
 				},

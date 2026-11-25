@@ -20,7 +20,7 @@ type dispatchRecorder struct {
 	refuse map[string]bool
 }
 
-func (d *dispatchRecorder) dispatch(_ context.Context, _ github.GitHubClient, _ github.Repository, _ github.PullRequest, _ int64, _ string, command int, t Target) *github.ProjectResult {
+func (d *dispatchRecorder) dispatch(_ context.Context, _ github.GitHubClient, _ github.Repository, _ github.PullRequest, _ int64, _ string, command int, _ *commandScope, t Target) *github.ProjectResult {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	d.calls = append(d.calls, t.Operation+":"+t.Project.Name)

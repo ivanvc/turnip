@@ -108,7 +108,7 @@ func TestExecuteOne_PlanRecordNotSavedCompletesTheCheck(t *testing.T) {
 	require.NotNil(t, result)
 
 	assert.False(t, result.Success)
-	assert.Contains(t, result.Output, "creating operation record")
+	assert.Contains(t, result.Output, "updating operation record")
 	assertCheckCompletedAsFailure(t, client)
 }
 
@@ -130,7 +130,7 @@ func TestExecuteOne_ApplyRecordNotSavedCompletesTheCheck(t *testing.T) {
 	require.NotNil(t, result)
 
 	assert.False(t, result.Success)
-	assert.Contains(t, result.Output, "creating operation record")
+	assert.Contains(t, result.Output, "updating operation record")
 	assertCheckCompletedAsFailure(t, client)
 
 	after, err := o.records.ReadPRStatus(context.Background(), stuckCheckRef)

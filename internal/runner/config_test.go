@@ -19,7 +19,7 @@ func fullEnv() map[string]string {
 		"TURNIP_OPERATION":    "diff",
 		"TURNIP_REPO_URL":     "https://github.com/acme/repo.git",
 		"TURNIP_COMMIT_SHA":   "abc123",
-		"TURNIP_BASE_REF":     "main",
+		"TURNIP_BASE_SHA":     "def456",
 		"TURNIP_TOKEN_FILE":   "/turnip/run/secrets/token",
 		"TURNIP_TOOLS_DIR":    "/tools",
 		"TURNIP_TOOL_CONFIG":  `{"environment":"staging"}`,
@@ -44,7 +44,7 @@ func TestConfigFromEnv_FullyPopulated(t *testing.T) {
 	assert.Equal(t, "diff", cfg.Operation)
 	assert.Equal(t, "https://github.com/acme/repo.git", cfg.RepoURL)
 	assert.Equal(t, "abc123", cfg.CommitSHA)
-	assert.Equal(t, "main", cfg.BaseRef)
+	assert.Equal(t, "def456", cfg.BaseCommit)
 	assert.Equal(t, "/turnip/run/secrets/token", cfg.TokenFile)
 	assert.Equal(t, "/tools", cfg.ToolsDir)
 	assert.Equal(t, map[string]string{"environment": "staging"}, cfg.ToolConfig)
@@ -75,6 +75,34 @@ func TestConfigFromEnv_MissingVariablesNamedTogether(t *testing.T) {
 	var missing *MissingEnvVarsError
 	require.ErrorAs(t, err, &missing)
 	assert.ElementsMatch(t, []string{"TURNIP_SERVER_ADDR", "TURNIP_OPERATION_ID"}, missing.Names)
+}
+
+// An empty base commit means the pull request names no base branch, and
+// the clone checks out the commit alone (the checkout capability).
+func TestConfigFromEnv_BaseCommitIsOptional(t *testing.T) {
+	for name, set := range map[string]func(env map[string]string){
+		"missing": func(env map[string]string) { delete(env, "TURNIP_BASE_SHA") },
+		"empty":   func(env map[string]string) { env["TURNIP_BASE_SHA"] = "" },
+	} {
+		t.Run(name, func(t *testing.T) {
+			env := fullEnv()
+			set(env)
+
+			cfg, err := ConfigFromEnv(lookup(env))
+			require.NoError(t, err)
+			assert.Empty(t, cfg.BaseCommit)
+		})
+	}
+}
+
+func TestConfigFromEnv_BaseRefIsNoLongerRead(t *testing.T) {
+	env := fullEnv()
+	delete(env, "TURNIP_BASE_SHA")
+	env["TURNIP_BASE_REF"] = "main"
+
+	cfg, err := ConfigFromEnv(lookup(env))
+	require.NoError(t, err)
+	assert.Empty(t, cfg.BaseCommit, "the branch name is not taken as a base commit")
 }
 
 // The environment BuildJob actually sets on the container that runs the

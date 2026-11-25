@@ -120,7 +120,7 @@ func execCommand(ctx context.Context, dir, name string, args []string, version s
 	if err != nil {
 		// Nothing was written, so the reader finds both pipes at their end.
 		close(header)
-		<-read
+		<-read //nolint:errcheck // only waits for the reader; the start failure is the error
 		return -1, StopNone, err
 	}
 	defer rec.Close()

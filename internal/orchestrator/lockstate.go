@@ -47,6 +47,8 @@ func (o *Orchestrator) lockEventFor(rec *OperationRecord, success bool, changes 
 			Args:       rec.ExtraArgs,
 			Summary:    changes,
 			Unreported: unreported,
+			Commit:     rec.Commit,
+			BaseCommit: rec.BaseCommit,
 		}
 	}
 

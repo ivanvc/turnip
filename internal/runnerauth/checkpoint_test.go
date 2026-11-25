@@ -104,7 +104,7 @@ func buildOperationPod(t *testing.T, tool, version string, spec provisioning.Spe
 		Operation:    "plan",
 		RepoURL:      "https://github.com/acme/repo.git",
 		CommitSHA:    "abc123",
-		BaseRef:      "main",
+		BaseCommit:   "def456",
 		ServerAddr:   "server.turnip.svc:9443",
 		RunnerImage:  "ghcr.io/ivanvc/turnip-runner:test",
 		Provisioning: spec,

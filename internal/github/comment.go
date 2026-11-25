@@ -616,7 +616,7 @@ func buildDetailSectionPart(r ProjectResult, chunk string, part, total int) stri
 
 	var trailer string
 	if part == total {
-		trailer = blockedNote(r) + lockNote(r) + nextSteps(r)
+		trailer = commitLine(r) + blockedNote(r) + lockNote(r) + nextSteps(r)
 	}
 
 	open, close := fencesFor(chunk, r.Success)
@@ -746,10 +746,6 @@ func nextSteps(r ProjectResult) string {
 	return "\n\n" + strings.Join(lines, "\n")
 }
 
-// blockedNote names the pull request whose Lock refused this Operation,
-// linking to it so the reader can go and look rather than search
-// (Requirement 7.2). A holder we could not identify is reported without
-// inventing a reference.
 // lockNote renders what happened to this Project's Lock, and why.
 //
 // It sits in the trailer rather than in Output because Output is
@@ -767,14 +763,38 @@ func lockNote(r ProjectResult) string {
 	return "\n\n" + r.LockNote
 }
 
+// blockedNote names the pull request whose Lock refused this Operation.
+// The bare "#N" is what GitHub autolinks, so no URL is read. A holder we
+// could not identify is still reported by number only.
 func blockedNote(r ProjectResult) string {
 	if r.BlockedBy == nil {
 		return ""
 	}
-	if r.BlockedBy.URL == "" {
-		return fmt.Sprintf("\n\nLocked by pull request #%d.", r.BlockedBy.Number)
+	return fmt.Sprintf("\n\nLocked by #%d.", r.BlockedBy.Number)
+}
+
+// commitLine states which commit's plan a mutating command ran, and when
+// that was not the pull request's head, says so. Each commit is its first
+// seven characters, bare, so GitHub links it. It renders only for a result
+// that ran: a refused one (BlockedBy set) never shows it, and the caller
+// sets PlanCommit only when the Runner reported a result.
+func commitLine(r ProjectResult) string {
+	if r.PlanCommit == "" || r.BlockedBy != nil {
+		return ""
 	}
-	return fmt.Sprintf("\n\nLocked by [#%d](%s).", r.BlockedBy.Number, r.BlockedBy.URL)
+	plan := shortSHA(r.PlanCommit)
+	if r.HeadCommit == "" || r.HeadCommit == r.PlanCommit {
+		return fmt.Sprintf("\n\nRan the plan made at %s.", plan)
+	}
+	return fmt.Sprintf("\n\nRan the plan made at %s, not the pull request's head (%s). Its result counts toward the `turnip` check of %s only.",
+		plan, shortSHA(r.HeadCommit), plan)
+}
+
+func shortSHA(sha string) string {
+	if len(sha) > 7 {
+		return sha[:7]
+	}
+	return sha
 }
 
 // fencesFor picks the opening and closing code fences for a Project's

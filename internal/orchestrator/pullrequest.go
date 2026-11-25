@@ -184,13 +184,19 @@ func (o *Orchestrator) handlePRClosed(ctx context.Context, client github.GitHubC
 			// manual unlock: a closing pull request releases from any
 			// state, and the day that stops being true there has to be a
 			// row to change rather than a caller to remember.
-			tr, err := o.locks.Apply(ctx, key, prNumber, lock.EventPullRequestClosed, nil)
+			tr, running, err := o.locks.ReleaseOnClose(ctx, key, prNumber)
 			if err != nil {
 				// A Lock held by a different pull request is the ordinary
 				// case, not a problem worth logging on every close.
 				if !errors.Is(err, lock.ErrLockedByOtherPR) {
 					slog.ErrorContext(ctx, "releasing lock on PR close", "lock_key", key, "error", err)
 				}
+				continue
+			}
+			if running != nil {
+				// Released once that Operation ends, not now.
+				slog.InfoContext(ctx, "lock release on PR close pending: an operation is running", "lock_key", key, "pr_number", prNumber, "operation_id", running.ID, "operation", running.Operation)
+				unlocked = append(unlocked, fmt.Sprintf("%s (released once its running %s finishes)", project.Name, running.Operation))
 				continue
 			}
 			if tr.Released {

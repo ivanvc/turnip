@@ -58,12 +58,13 @@ func TestRecordStore_SetJobNameAndCheckRunID(t *testing.T) {
 	require.NoError(t, s.Create(ctx, testRecord("op-1")))
 
 	require.NoError(t, s.SetJobName(ctx, "op-1", "turnip-runner-abc"))
-	require.NoError(t, s.SetCheckRunID(ctx, "op-1", 999))
+	require.NoError(t, s.SetCheckRun(ctx, "op-1", 999, "check run refused"))
 
 	rec, err := s.get(ctx, "op-1")
 	require.NoError(t, err)
 	assert.Equal(t, "turnip-runner-abc", rec.JobName)
 	assert.EqualValues(t, 999, rec.CheckRunID)
+	assert.Equal(t, "check run refused", rec.CheckRunError)
 }
 
 func TestRecordStore_SetJobName_SurvivesTTL(t *testing.T) {
@@ -71,10 +72,10 @@ func TestRecordStore_SetJobName_SurvivesTTL(t *testing.T) {
 	ctx := context.Background()
 	require.NoError(t, s.Create(ctx, testRecord("op-1")))
 
-	ttlBefore, err := client.TTL(ctx, operationKey("op-1")).Result()
+	ttlBefore, err := client.TTL(ctx, OperationKey("op-1")).Result()
 	require.NoError(t, err)
 	require.NoError(t, s.SetJobName(ctx, "op-1", "turnip-runner-abc"))
-	ttlAfter, err := client.TTL(ctx, operationKey("op-1")).Result()
+	ttlAfter, err := client.TTL(ctx, OperationKey("op-1")).Result()
 	require.NoError(t, err)
 
 	assert.Positive(t, ttlAfter)
@@ -221,7 +222,7 @@ func TestRecordStore_CreateSetsTwentyFiveHourExpiry(t *testing.T) {
 	ctx := context.Background()
 	require.NoError(t, s.Create(ctx, testRecord("op-1")))
 
-	ttl, err := client.TTL(ctx, operationKey("op-1")).Result()
+	ttl, err := client.TTL(ctx, OperationKey("op-1")).Result()
 	require.NoError(t, err)
 	assert.Greater(t, ttl, 24*time.Hour)
 	assert.LessOrEqual(t, ttl, 25*time.Hour)

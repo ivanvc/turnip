@@ -35,6 +35,6 @@ event will ever release.
   configuration (`ListLocks`); close reuses it.
 - **`lock-overview` (planned) depends on this.** It lists held Locks
   too, with the same listing.
-- **Overlaps `fix-plan-survives-push` and `fix-concurrent-mutations`.**
-  All three change the `locking` capability, so they are best done one
-  at a time.
+- **Overlaps `fix-concurrent-operations`.** Both change what closing a
+  pull request releases, and the `locking` capability, so they are best
+  done one at a time.

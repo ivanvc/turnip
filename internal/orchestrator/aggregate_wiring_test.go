@@ -71,7 +71,7 @@ func TestReportTimeout_RecordsTheOutcome(t *testing.T) {
 // it — and, being in progress rather than failed, never turns it red.
 func TestExecuteOne_RefusedPlanIsRecordedNotPlanned(t *testing.T) {
 	locks := &fakeLockManager{
-		acquireForPlanFunc: func(ctx context.Context, projectKey string, prNumber int, url, lockedBy string) (bool, lock.Transition, error) {
+		acquireForPlanFunc: func(ctx context.Context, projectKey string, prNumber int, lockedBy string) (bool, lock.Transition, error) {
 			return false, lock.Transition{}, nil
 		},
 	}

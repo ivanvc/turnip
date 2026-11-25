@@ -169,9 +169,19 @@ file, so a missing or invalid configuration does not stop it. A bare
 releases the lock of each named project that this PR holds; a name is
 compared as written, so patterns and `*` match nothing. A lock held by
 another PR is kept and listed as such, and a name with no lock goes
-unmentioned. When nothing is released or listed, the reply is `No
-projects matched this unlock command.` A tool's trigger word acts as
-`/turnip` here: `/helmfile unlock` releases the same locks.
+unmentioned. A lock with an operation running under it is kept too, so
+that you decide to release it once you know how that operation ended:
+the reply lists it under `Not unlocked (an operation is running, unlock
+once it finishes):` as `- <project> (<operation>)` lines, and nothing
+releases it for you; comment `/turnip unlock` again once the operation
+finishes. When nothing is released or listed, the reply is `No projects
+matched this unlock command.` A tool's trigger word acts as `/turnip`
+for unlock: `/helmfile unlock` releases the same locks.
+
+A plan or an apply for a project with an operation running is refused as
+already running, and is not queued: run it again once the operation
+finishes (see
+[An operation is already running](troubleshooting.md#an-operation-is-already-running)).
 
 ## Who can trigger what
 

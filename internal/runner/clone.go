@@ -49,7 +49,7 @@ func execGit(ctx context.Context, dir, name string, args, env []string) ([]byte,
 const mergeFetchDepth = 50
 
 // headRef/baseLocalRef are the local ref names Clone fetches commitSHA and
-// baseRef into. Named local refs are used instead of FETCH_HEAD because
+// baseCommit into. Named local refs are used instead of FETCH_HEAD because
 // two refs are ever in flight at once here, and FETCH_HEAD only
 // unambiguously identifies one.
 const (
@@ -64,22 +64,24 @@ var mergeIdentity = []string{"-c", "user.name=turnip", "-c", "user.email=turnip@
 
 // Clone checks out commitSHA of repoURL into dir: a shallow fetch rather
 // than a full clone, since IaC repos can be large and only one commit's
-// tree is ever needed (Requirement 5.1). When baseRef is non-empty, Clone
-// also merges baseRef's current tip into the checked-out commit —
-// Atlantis' "atlantis-merge" strategy — so a Plugin operates on the tree
-// that would result from merging the PR, not the PR branch alone
-// (Requirement 5.3). An empty baseRef skips the merge entirely, mirroring
+// tree is ever needed (Requirement 5.1). When baseCommit is non-empty, Clone
+// also merges that commit (the base branch commit the Server chose: its
+// tip for a plan, the plan's own for a mutating command) into the
+// checked-out commit, as Atlantis' "atlantis-merge" strategy does, so a
+// Plugin operates on the tree that would result from merging the PR, not
+// the PR branch alone
+// (Requirement 5.3). An empty baseCommit skips the merge entirely, mirroring
 // embedToken's "empty means no-op" convention. IF that merge can't
 // complete cleanly because of a genuine content conflict, Clone returns a
 // *MergeConflictError, distinguishable from any other clone/fetch failure
 // (Requirement 5.4). token authenticates against a private repository
 // (Requirement 5.2) and is never allowed to reach an error message or log
 // line this function produces.
-func Clone(ctx context.Context, dir, repoURL, commitSHA, baseRef, submodules string) error {
-	return cloneWith(ctx, execGit, dir, repoURL, commitSHA, baseRef, submodules)
+func Clone(ctx context.Context, dir, repoURL, commitSHA, baseCommit, submodules string) error {
+	return cloneWith(ctx, execGit, dir, repoURL, commitSHA, baseCommit, submodules)
 }
 
-func cloneWith(ctx context.Context, run gitRunner, dir, repoURL, commitSHA, baseRef, submodules string) error {
+func cloneWith(ctx context.Context, run gitRunner, dir, repoURL, commitSHA, baseCommit, submodules string) error {
 	// No credential is assembled here and none is held. git asks turnip's
 	// own binary for one when it needs it, so nothing this function
 	// writes — a remote URL, an argument, an error message — can carry a
@@ -92,8 +94,8 @@ func cloneWith(ctx context.Context, run gitRunner, dir, repoURL, commitSHA, base
 	gitEnv := gitConfigEnv(gitConfig)
 
 	fetchRefspecs := []string{commitSHA + ":" + headRef}
-	if baseRef != "" {
-		fetchRefspecs = append(fetchRefspecs, baseRef+":"+baseLocalRef)
+	if baseCommit != "" {
+		fetchRefspecs = append(fetchRefspecs, baseCommit+":"+baseLocalRef)
 	}
 	fetchArgs := append([]string{"-C", dir, "fetch", "--depth", strconv.Itoa(mergeFetchDepth), "origin"}, fetchRefspecs...)
 
@@ -116,7 +118,7 @@ func cloneWith(ctx context.Context, run gitRunner, dir, repoURL, commitSHA, base
 	// Submodules are initialized after the merge, never after the
 	// checkout: it is the merged tree's gitlinks that record which
 	// submodule commits belong to it (Decision 2).
-	if baseRef != "" {
+	if baseCommit != "" {
 		if err := runMerge(ctx, run, dir, gitEnv); err != nil {
 			return err
 		}
@@ -157,7 +159,7 @@ func runMerge(ctx context.Context, run gitRunner, dir string, gitEnv []string) e
 	return fmt.Errorf("runner: clone: git %s: %w: %s", strings.Join(mergeArgs, " "), err, string(out))
 }
 
-// MergeConflictError reports that a PR's base branch could not be merged
+// MergeConflictError reports that a PR's base commit could not be merged
 // cleanly into its head — a conflict the developer needs to resolve by
 // editing their PR, distinguishable (Requirement 5.4) from a generic
 // clone/fetch failure (invalid token, network error, missing ref).

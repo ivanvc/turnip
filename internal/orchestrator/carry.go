@@ -17,7 +17,7 @@ import (
 // the finalizer completes the Project later, and the Project's refusal
 // when no Job could be started, in which case the caller completes it.
 // It is a seam so carrying a trigger forward can be tested without Jobs.
-type dispatchFunc func(ctx context.Context, client github.GitHubClient, repo github.Repository, pr github.PullRequest, installationID int64, triggerID string, command int, t Target) *github.ProjectResult
+type dispatchFunc func(ctx context.Context, client github.GitHubClient, repo github.Repository, pr github.PullRequest, installationID int64, triggerID string, command int, scope *commandScope, t Target) *github.ProjectResult
 
 // triggerAttempts is how many times a trigger step is tried when Redis
 // fails it, and defaultTriggerRetryBackoff the wait before the second try,
@@ -129,6 +129,9 @@ func (o *Orchestrator) beginCommand(ctx context.Context, triggerID string, meta 
 		dispatch = o.executeOne
 	}
 
+	// One scope for the command's Projects, so what they share is read
+	// from GitHub once (commandScope).
+	scope := newCommandScope()
 	var (
 		wg   sync.WaitGroup
 		mu   sync.Mutex
@@ -138,7 +141,7 @@ func (o *Orchestrator) beginCommand(ctx context.Context, triggerID string, meta 
 		wg.Add(1)
 		go func(t Target) {
 			defer wg.Done()
-			refusal := dispatch(ctx, client, meta.Repo, pr, meta.InstallationID, triggerID, command, t)
+			refusal := dispatch(ctx, client, meta.Repo, pr, meta.InstallationID, triggerID, command, scope, t)
 			if refusal == nil {
 				return
 			}

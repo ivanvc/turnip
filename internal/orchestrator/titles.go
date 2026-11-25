@@ -111,6 +111,13 @@ func lockWaitTitle(blockedBy int) string {
 	return "locked by another pull request, re-plan once it's released"
 }
 
+// operationRunningTitle is a plan's refused because operation is running
+// for the same Project: queued like a Lock_Wait, since nothing failed, and
+// saying what to do once it finishes.
+func operationRunningTitle(operation string) string {
+	return operation + " running, re-plan once it finishes"
+}
+
 // notPermittedTitle is a Configuration_Refusal's Project_Check: the
 // setting named exactly as TURNIP_ALLOWED_OVERRIDES spells it, so the fix
 // can be found from the title alone.
@@ -129,8 +136,8 @@ func refusedTitle(project, setting string, more int) string {
 	return title
 }
 
-// lockNotAcquiredTitle, recordNotSavedTitle and jobNotBuiltTitle are
-// Infrastructure_Errors: turnip's own failures before the tool ran. Like
+// lockNotAcquiredTitle, recordNotSavedTitle, jobNotBuiltTitle and
+// baseNotReadTitle are Infrastructure_Errors: turnip's own failures before the tool ran. Like
 // jobNotCreatedTitle, each names the step, so none reads like the tool
 // rejecting the author's change.
 func lockNotAcquiredTitle() string {
@@ -143,6 +150,10 @@ func recordNotSavedTitle() string {
 
 func jobNotBuiltTitle() string {
 	return "Runner Job could not be built"
+}
+
+func baseNotReadTitle() string {
+	return "base branch could not be read"
 }
 
 // notStartedTitle completes a check that already exists for a refusal

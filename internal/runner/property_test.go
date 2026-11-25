@@ -110,19 +110,20 @@ func divergingFixture(tb testing.TB, baseCount, headCount int) (repoDir string, 
 
 // Feature: multi-iac-automation-platform, Property 24: Runner Clones
 // Correct Commit — reinterpreted per requirements.md's Introduction note:
-// Clone now also merges baseRef in, so the property this asserts is that
+// Clone now also merges the base commit in, so the property this asserts is that
 // the resulting tree contains both the exact head commit's unique content
 // and the base branch's current tip content, for any head commit merged
 // against the same base.
 func TestProperty_RunnerClonesCorrectCommit_WithBaseMerge(t *testing.T) {
 	const headCount = 5
 	repoDir, headSHAs, baseTipContent := divergingFixture(t, 3, headCount)
+	baseSHA := gitInDir(t, repoDir, "rev-parse", "main")
 
 	rapid.Check(t, func(rt *rapid.T) {
 		i := rapid.IntRange(0, headCount-1).Draw(rt, "headCommitIndex")
 		dest := filepath.Join(t.TempDir(), "checkout")
 
-		require.NoError(rt, Clone(context.Background(), dest, repoDir, headSHAs[i], "main", ""))
+		require.NoError(rt, Clone(context.Background(), dest, repoDir, headSHAs[i], baseSHA, ""))
 
 		headContent, err := os.ReadFile(filepath.Join(dest, "head-marker.txt"))
 		require.NoError(rt, err)

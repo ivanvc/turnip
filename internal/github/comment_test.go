@@ -371,30 +371,80 @@ func TestBuildConsolidatedComment_UnlockOnlyWhereALockIsHeld(t *testing.T) {
 	assert.NotContains(t, bodies[0], "`free`,", "the footer names only locked Projects")
 }
 
-// Requirement 5: a contended Lock names the blocking pull request and
-// links to it, rather than leaving the reader to search.
-func TestBuildConsolidatedComment_ContentionLinksTheBlockingPullRequest(t *testing.T) {
+// A contended Lock names the blocking pull request as a bare reference,
+// which GitHub autolinks.
+func TestBuildConsolidatedComment_BlockedNoteIsABareReference(t *testing.T) {
 	bodies := buildForTest([]ProjectResult{
-		{ProjectName: "infra", Operation: "diff", Success: false, Output: "locked by PR #42",
-			BlockedBy: &BlockingPullRequest{Number: 42, URL: "https://example.invalid/pull/42"}},
+		{ProjectName: "infra", Operation: "diff", Success: false, Output: "locked by PR #5", BlockedBy: &BlockingPullRequest{Number: 5}},
 	})
 	require.Len(t, bodies, 1)
 
-	assert.Contains(t, bodies[0], "[#42](https://example.invalid/pull/42)")
+	assert.Contains(t, bodies[0], "Locked by #5.")
+	assert.NotContains(t, bodies[0], "](")
+	assert.NotContains(t, bodies[0], "pull request #5")
 	assert.NotContains(t, bodies[0], "/turnip apply", "a blocked Operation offers no apply")
 }
 
-// Requirement 5.3: an unidentifiable holder is reported without inventing
-// a reference.
-func TestBuildConsolidatedComment_ContentionWithoutURLInventsNothing(t *testing.T) {
-	bodies := buildForTest([]ProjectResult{
-		{ProjectName: "infra", Operation: "diff", Success: false, Output: "locked",
-			BlockedBy: &BlockingPullRequest{Number: 42}},
-	})
-	require.Len(t, bodies, 1)
+func TestBuildConsolidatedComment_CommitLine(t *testing.T) {
+	const plan = "abc1234567890abcdef1234567890abcdef12345"
+	const head = "def5678567890abcdef1234567890abcdef12345"
+	base := ProjectResult{ProjectName: "web", Operation: "apply", Success: true, Output: "ok",
+		PlanOperation: "diff", ApplyOperation: "apply", PlanCommit: plan, HeadCommit: plan,
+		LockNote: "Its lock was released."}
 
-	assert.Contains(t, bodies[0], "Locked by pull request #42.")
-	assert.NotContains(t, bodies[0], "](")
+	t.Run("at the head", func(t *testing.T) {
+		bodies := buildForTest([]ProjectResult{base})
+		require.Len(t, bodies, 1)
+		assert.Contains(t, bodies[0], "\n\nRan the plan made at abc1234.\n\nIts lock was released.")
+		assert.NotContains(t, bodies[0], "abc12345")
+	})
+
+	t.Run("head unknown", func(t *testing.T) {
+		r := base
+		r.HeadCommit = ""
+		bodies := buildForTest([]ProjectResult{r})
+		require.Len(t, bodies, 1)
+		assert.Contains(t, bodies[0], "Ran the plan made at abc1234.")
+	})
+
+	t.Run("not the head", func(t *testing.T) {
+		r := base
+		r.HeadCommit = head
+		bodies := buildForTest([]ProjectResult{r})
+		require.Len(t, bodies, 1)
+		assert.Contains(t, bodies[0], "\n\nRan the plan made at abc1234, not the pull request's head (def5678). "+
+			"Its result counts toward the `turnip` check of abc1234 only.\n\nIts lock was released.")
+		assert.NotContains(t, bodies[0], "def56785")
+	})
+
+	t.Run("not for a plan", func(t *testing.T) {
+		r := base
+		r.Operation = "diff"
+		r.PlanCommit, r.HeadCommit = "", ""
+		bodies := buildForTest([]ProjectResult{r})
+		require.Len(t, bodies, 1)
+		assert.NotContains(t, bodies[0], "Ran the plan")
+	})
+
+	t.Run("not for a refused result", func(t *testing.T) {
+		r := base
+		r.Success = false
+		r.BlockedBy = &BlockingPullRequest{Number: 5}
+		bodies := buildForTest([]ProjectResult{r})
+		require.Len(t, bodies, 1)
+		assert.NotContains(t, bodies[0], "Ran the plan")
+		assert.Contains(t, bodies[0], "Locked by #5.")
+	})
+
+	t.Run("not for a result that did not run", func(t *testing.T) {
+		r := base
+		r.PlanCommit, r.HeadCommit = "", head
+		r.Success = false
+		r.Output = "timed out"
+		bodies := buildForTest([]ProjectResult{r})
+		require.Len(t, bodies, 1)
+		assert.NotContains(t, bodies[0], "Ran the plan")
+	})
 }
 
 // Requirement 1: the verdict line states the total and names only the

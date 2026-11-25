@@ -124,6 +124,7 @@ func TestIntegration_AutoPlanFlowEndToEnd(t *testing.T) {
 		sweepInterval:      30 * time.Second,
 	}
 
+	bindLockRecords(o)
 	grpcClient := newBufconnOperationClient(t, o)
 	o.jobs = &grpcDrivingJobCreator{
 		t:       t,
@@ -177,6 +178,7 @@ func TestIntegration_CommentTriggeredApplyFlowEndToEnd(t *testing.T) {
 		sweepInterval:      30 * time.Second,
 	}
 
+	bindLockRecords(o)
 	grpcClient := newBufconnOperationClient(t, o)
 	o.jobs = &grpcDrivingJobCreator{
 		t:       t,

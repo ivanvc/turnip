@@ -79,6 +79,9 @@ func (f *fakeGitHubClient) collaboratorCallCount() int {
 	defer f.mu.Unlock()
 	return f.collabCalls
 }
+func (f *fakeGitHubClient) GetBranchHead(ctx context.Context, owner, repo, branch string) (string, error) {
+	panic("not used by Authorizer")
+}
 func (f *fakeGitHubClient) MinimizeComment(ctx context.Context, nodeID string) error {
 	panic("not used by Authorizer")
 }
