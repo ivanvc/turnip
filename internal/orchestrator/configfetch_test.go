@@ -9,7 +9,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/ivanvc/turnip/internal/config"
+	"github.com/turnip-sh/turnip/internal/config"
 )
 
 // The missing-config reply uses GitHub's alert syntax so it renders as a

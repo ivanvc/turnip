@@ -1,8 +1,8 @@
 package orchestrator
 
 import (
-	"github.com/ivanvc/turnip/internal/lock"
-	"github.com/ivanvc/turnip/internal/plugin"
+	"github.com/turnip-sh/turnip/internal/lock"
+	"github.com/turnip-sh/turnip/internal/plugin"
 )
 
 // lockEventFor classifies a finished Operation into the Event its Lock

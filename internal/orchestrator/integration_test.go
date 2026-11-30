@@ -17,11 +17,11 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/ivanvc/turnip/internal/github"
-	pb "github.com/ivanvc/turnip/internal/grpc/turnip/v1"
-	"github.com/ivanvc/turnip/internal/jobs"
-	"github.com/ivanvc/turnip/internal/lock"
-	"github.com/ivanvc/turnip/internal/rpc"
+	"github.com/turnip-sh/turnip/internal/github"
+	pb "github.com/turnip-sh/turnip/internal/grpc/turnip/v1"
+	"github.com/turnip-sh/turnip/internal/jobs"
+	"github.com/turnip-sh/turnip/internal/lock"
+	"github.com/turnip-sh/turnip/internal/rpc"
 )
 
 // grpcDrivingJobCreator, unlike fakeJobCreator (which calls HandleResult

@@ -15,13 +15,13 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/ivanvc/turnip/internal/config"
-	"github.com/ivanvc/turnip/internal/github"
-	"github.com/ivanvc/turnip/internal/jobs"
-	"github.com/ivanvc/turnip/internal/lock"
-	"github.com/ivanvc/turnip/internal/plugin"
-	"github.com/ivanvc/turnip/internal/provisioning"
-	"github.com/ivanvc/turnip/internal/rpc"
+	"github.com/turnip-sh/turnip/internal/config"
+	"github.com/turnip-sh/turnip/internal/github"
+	"github.com/turnip-sh/turnip/internal/jobs"
+	"github.com/turnip-sh/turnip/internal/lock"
+	"github.com/turnip-sh/turnip/internal/plugin"
+	"github.com/turnip-sh/turnip/internal/provisioning"
+	"github.com/turnip-sh/turnip/internal/rpc"
 )
 
 // fakeLockManager is a scriptable lock.LockManager. Every method defaults
@@ -973,7 +973,7 @@ func TestExecuteOne_ShippedHelmfileJobMatchesThePin(t *testing.T) {
 	jobsClient := &fakeJobCreator{t: t, result: github.ProjectResult{Success: true}}
 	o, _ := testOrchestrator(t, &fakeLockManager{}, jobsClient)
 	o.plugins = NewPluginRegistry()
-	o.runnerImage = "ghcr.io/ivanvc/turnip-runner:test"
+	o.runnerImage = "ghcr.io/turnip-sh/turnip/runner:v0.0.0-test"
 	target := Target{
 		Project: config.Project{
 			Name:        "web",
@@ -1007,8 +1007,8 @@ func TestExecuteOne_ShippedHelmfileJobMatchesThePin(t *testing.T) {
 		return out
 	}
 	assert.Equal(t, []shape{
-		{Name: "copy-runner", Image: "ghcr.io/ivanvc/turnip-runner:test", Command: []string{"sh", "-c", "cp /runner /turnip/bin/runner"}},
-		{Name: "clone", Image: "ghcr.io/ivanvc/turnip-runner:test", Args: []string{"clone"}},
+		{Name: "copy-runner", Image: "ghcr.io/turnip-sh/turnip/runner:v0.0.0-test", Command: []string{"sh", "-c", "cp /runner /turnip/bin/runner"}},
+		{Name: "clone", Image: "ghcr.io/turnip-sh/turnip/runner:v0.0.0-test", Args: []string{"clone"}},
 	}, shapes(spec.InitContainers))
 	assert.Equal(t, []shape{
 		{Name: "runner", Image: "ghcr.io/helmfile/helmfile:v1.7.4", Command: []string{"/turnip/bin/runner"}},

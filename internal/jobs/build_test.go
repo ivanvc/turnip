@@ -12,8 +12,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/ivanvc/turnip/internal/config"
-	"github.com/ivanvc/turnip/internal/provisioning"
+	"github.com/turnip-sh/turnip/internal/config"
+	"github.com/turnip-sh/turnip/internal/provisioning"
 )
 
 // testSpecs stand in for what a Plugin declares, one per strategy, so
@@ -59,7 +59,7 @@ func testParams(tool string) OperationParams {
 		ServerAddr:   "server.turnip.svc:9443",
 		ExtraArgs:    []string{"--quiet"},
 		PlanData:     []byte("plan-bytes"),
-		RunnerImage:  "ghcr.io/ivanvc/turnip-runner:test",
+		RunnerImage:  "ghcr.io/turnip-sh/turnip/runner:v0.0.0-test",
 		Provisioning: testSpecs[tool],
 		// The reference the orchestrator composes for a Tag.
 		ImageRef:   testSpecs[tool].Image + ":" + testVersions[tool],
@@ -410,7 +410,7 @@ func TestBuildJob_EmptyServiceAccountLeavesPodOnNamespaceDefault(t *testing.T) {
 // run-in-image it is the image the runner binary is copied out of. Both
 // roles are the same parameter.
 func TestBuildJob_RunnerImageFromParams(t *testing.T) {
-	const runnerImage = "ghcr.io/ivanvc/turnip-runner:v1.2.3"
+	const runnerImage = "ghcr.io/turnip-sh/turnip/runner:v1.2.3"
 
 	params := testParams("terraform")
 	params.RunnerImage = runnerImage

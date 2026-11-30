@@ -20,7 +20,9 @@ spec:
       enableServiceLinks: false
       containers:
         - name: server
-          image: ghcr.io/ivanvc/turnip-server:latest
+          # pin-a-tag is a placeholder: the operator replaces it with a commit
+          # or version tag through Kustomize's image transformer.
+          image: ghcr.io/turnip-sh/turnip/server:pin-a-tag
           ports:
             - name: http
               containerPort: 8080

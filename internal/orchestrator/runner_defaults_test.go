@@ -10,10 +10,10 @@ import (
 	"github.com/stretchr/testify/require"
 	batchv1 "k8s.io/api/batch/v1"
 
-	"github.com/ivanvc/turnip/internal/config"
-	"github.com/ivanvc/turnip/internal/github"
-	"github.com/ivanvc/turnip/internal/jobs"
-	"github.com/ivanvc/turnip/internal/lock"
+	"github.com/turnip-sh/turnip/internal/config"
+	"github.com/turnip-sh/turnip/internal/github"
+	"github.com/turnip-sh/turnip/internal/jobs"
+	"github.com/turnip-sh/turnip/internal/lock"
 )
 
 // Slice 43's checkpoint (runner-defaults tasks.md 3.1): every reader sees

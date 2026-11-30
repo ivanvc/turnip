@@ -3,7 +3,7 @@ package orchestrator
 import (
 	"fmt"
 
-	"github.com/ivanvc/turnip/internal/config"
+	"github.com/turnip-sh/turnip/internal/config"
 )
 
 // ServiceAccountNotPermittedError reports a Project whose Effective_Runner

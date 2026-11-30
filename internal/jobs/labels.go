@@ -10,6 +10,6 @@ package jobs
 // verify prefix ownership, so any value works, but the convention is to
 // name a domain you own rather than squat on one you don't.
 const (
-	OperationIDLabel = "turnip.ivan.vc/operation-id"
-	ProjectLabel     = "turnip.ivan.vc/project"
+	OperationIDLabel = "turnip.sh/operation-id"
+	ProjectLabel     = "turnip.sh/project"
 )

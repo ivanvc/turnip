@@ -8,9 +8,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/ivanvc/turnip/internal/config"
-	"github.com/ivanvc/turnip/internal/github"
-	"github.com/ivanvc/turnip/internal/rpc"
+	"github.com/turnip-sh/turnip/internal/config"
+	"github.com/turnip-sh/turnip/internal/github"
+	"github.com/turnip-sh/turnip/internal/rpc"
 )
 
 // A mutating command's settings come from its plan's commit, not the

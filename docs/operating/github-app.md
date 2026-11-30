@@ -25,7 +25,7 @@ so name it however makes sense to you. For example,
 **Description**: optional; skip it.
 
 **Homepage URL**: required by the form, but turnip has no user-facing
-page. Point it at this repository (`https://github.com/ivanvc/turnip`)
+page. Point it at this repository (`https://github.com/turnip-sh/turnip`)
 or your own org's site; the value isn't otherwise meaningful to turnip.
 
 **Identifying and authorizing users** (Callback URL, "Expire user

@@ -15,7 +15,7 @@ import (
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 
-	pb "github.com/ivanvc/turnip/internal/grpc/turnip/v1"
+	pb "github.com/turnip-sh/turnip/internal/grpc/turnip/v1"
 )
 
 // lockedBuffer is a bytes.Buffer safe to write from the gRPC server's

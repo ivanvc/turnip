@@ -10,12 +10,12 @@ import (
 	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
 
-	"github.com/ivanvc/turnip/internal/config"
-	"github.com/ivanvc/turnip/internal/github"
-	"github.com/ivanvc/turnip/internal/jobs"
-	"github.com/ivanvc/turnip/internal/lock"
-	"github.com/ivanvc/turnip/internal/provisioning"
-	"github.com/ivanvc/turnip/internal/rpc"
+	"github.com/turnip-sh/turnip/internal/config"
+	"github.com/turnip-sh/turnip/internal/github"
+	"github.com/turnip-sh/turnip/internal/jobs"
+	"github.com/turnip-sh/turnip/internal/lock"
+	"github.com/turnip-sh/turnip/internal/provisioning"
+	"github.com/turnip-sh/turnip/internal/rpc"
 )
 
 // Each Plugin's Alias is formed from its name, its Provisioning image and

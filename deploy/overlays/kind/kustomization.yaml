@@ -34,7 +34,7 @@ replicas:
     count: 1
 
 images:
-  - name: ghcr.io/ivanvc/turnip-server
+  - name: ghcr.io/turnip-sh/turnip/server
     newTag: dev
 
 configMapGenerator:
@@ -43,4 +43,4 @@ configMapGenerator:
       - TURNIP_REDIS_ADDR=redis:6379
       # Placeholder — replace with your GitHub App's real numeric ID.
       - TURNIP_GITHUB_APP_ID=0
-      - TURNIP_RUNNER_IMAGE=ghcr.io/ivanvc/turnip-runner:dev
+      - TURNIP_RUNNER_IMAGE=ghcr.io/turnip-sh/turnip/runner:dev

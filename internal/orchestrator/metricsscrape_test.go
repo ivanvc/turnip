@@ -10,7 +10,7 @@ import (
 	"github.com/prometheus/common/model"
 	"github.com/stretchr/testify/require"
 
-	"github.com/ivanvc/turnip/internal/metrics"
+	"github.com/turnip-sh/turnip/internal/metrics"
 )
 
 // scrapeMetric reads name's current value for the given label set off

@@ -8,11 +8,11 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/ivanvc/turnip/internal/config"
-	"github.com/ivanvc/turnip/internal/github"
-	"github.com/ivanvc/turnip/internal/lock"
-	"github.com/ivanvc/turnip/internal/plugin"
-	"github.com/ivanvc/turnip/internal/rpc"
+	"github.com/turnip-sh/turnip/internal/config"
+	"github.com/turnip-sh/turnip/internal/github"
+	"github.com/turnip-sh/turnip/internal/lock"
+	"github.com/turnip-sh/turnip/internal/plugin"
+	"github.com/turnip-sh/turnip/internal/rpc"
 )
 
 // Classification is where the orchestrator's half of the state machine

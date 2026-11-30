@@ -2,7 +2,7 @@ syntax = "proto3";
 
 package turnip.v1;
 
-option go_package = "github.com/ivanvc/turnip/internal/grpc/turnip/v1";
+option go_package = "github.com/turnip-sh/turnip/internal/grpc/turnip/v1";
 
 // OperationService carries the Runner -> Server side of an Operation's
 // execution. ExecuteOperation is client-streaming: the Runner is the sole

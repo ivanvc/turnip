@@ -17,9 +17,9 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/utils/ptr"
 
-	"github.com/ivanvc/turnip/internal/config"
-	"github.com/ivanvc/turnip/internal/jobs"
-	"github.com/ivanvc/turnip/internal/provisioning"
+	"github.com/turnip-sh/turnip/internal/config"
+	"github.com/turnip-sh/turnip/internal/jobs"
+	"github.com/turnip-sh/turnip/internal/provisioning"
 )
 
 const (
@@ -33,7 +33,7 @@ const (
 	// secretsTestImage is turnip's Runner image, which `make test-kind`
 	// builds and loads into the cluster: it is Alpine-based, so it has a
 	// shell, and needs no pull.
-	secretsTestImage = "ghcr.io/ivanvc/turnip-runner:dev"
+	secretsTestImage = "ghcr.io/turnip-sh/turnip/runner:dev"
 	// secretsTestUID is a non-root user the image does not define, as a
 	// vendor image's tool user would be to the Secret volume.
 	secretsTestUID = int64(65532)

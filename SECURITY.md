@@ -78,9 +78,9 @@ Each opt-in's own documentation is in
   the opt-ins above enabled.
 - **A tool container that can obtain a GitHub credential**: the container
   that runs the tool holds only the report identity (audience
-  `turnip.ivan.vc`), which may report a result and nothing else. The GitHub
+  `turnip.sh`), which may report a result and nothing else. The GitHub
   credential is fetched only by the clone init container, with the clone
-  identity (audience `turnip.ivan.vc/clone`). Any path by which code in the
+  identity (audience `turnip.sh/clone`). Any path by which code in the
   tool container obtains a GitHub credential is a vulnerability, on a
   Runner whose ServiceAccount holds none of the grants listed in
   [`docs/operating/runner-access.md`](docs/operating/runner-access.md#grants-that-reach-the-github-credential)

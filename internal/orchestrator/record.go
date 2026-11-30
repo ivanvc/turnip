@@ -9,7 +9,7 @@ import (
 
 	"github.com/redis/go-redis/v9"
 
-	"github.com/ivanvc/turnip/internal/config"
+	"github.com/turnip-sh/turnip/internal/config"
 )
 
 // OperationTTL is a leak-prevention safety net, not a correctness

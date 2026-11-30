@@ -19,7 +19,7 @@ import (
 	"google.golang.org/grpc/status"
 	"google.golang.org/grpc/test/bufconn"
 
-	pb "github.com/ivanvc/turnip/internal/grpc/turnip/v1"
+	pb "github.com/turnip-sh/turnip/internal/grpc/turnip/v1"
 )
 
 // Polling bounds for the assertions that wait on a gRPC handler

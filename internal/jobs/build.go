@@ -16,8 +16,8 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/utils/ptr"
 
-	"github.com/ivanvc/turnip/internal/config"
-	"github.com/ivanvc/turnip/internal/provisioning"
+	"github.com/turnip-sh/turnip/internal/config"
+	"github.com/turnip-sh/turnip/internal/provisioning"
 )
 
 const (
@@ -116,8 +116,8 @@ const (
 // Runner's ServiceAccount. Scoping to an audience nothing else honors
 // makes that impossible rather than merely discouraged.
 const (
-	ReportAudience = "turnip.ivan.vc"
-	CloneAudience  = "turnip.ivan.vc/clone"
+	ReportAudience = "turnip.sh"
+	CloneAudience  = "turnip.sh/clone"
 )
 
 const (

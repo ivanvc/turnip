@@ -5,7 +5,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/ivanvc/turnip/internal/config"
+	"github.com/turnip-sh/turnip/internal/config"
 )
 
 // submoduleModes is sorted so error messages list them stably, matching

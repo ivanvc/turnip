@@ -4,46 +4,73 @@ on:
   push:
     tags: ["v*"]
 
+permissions:
+  contents: read
+
 jobs:
+  # Only v<major>.<minor>.<patch>, with an optional pre-release suffix, is
+  # a version: any other v* tag (v0.1, v1) fails here, before anything is
+  # built or published.
+  version:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check the tag is a version
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          version_re='^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$'
+          if [[ ! "$TAG" =~ $version_re ]]; then
+            echo "::error::$TAG is not a version tag (vMAJOR.MINOR.PATCH, optionally with a -suffix)"
+            exit 1
+          fi
+
+  checks:
+    needs: version
+    uses: ./.github/workflows/checks.yml
+
+  publish-images:
+    needs: checks
+    permissions:
+      contents: read
+      packages: write
+    uses: ./.github/workflows/images.yml
+    with:
+      tag: ${{ github.ref_name }}
+      push: true
+
   release:
+    needs: publish-images
     runs-on: ubuntu-latest
     permissions:
       contents: write
-      packages: write
+    env:
+      TAG: ${{ github.ref_name }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
-        with:
-          fetch-depth: 0
-
-      - uses: actions/setup-go@d35c59abb061a4a6fb18e82ac0862c26744d6ab5 # v5.5.0
-        with:
-          go-version-file: go.mod
-
-      - uses: docker/setup-buildx-action@37fe631027851001ddb9b187196cc803df7f5f0e # v4.3.0
 
       - name: Install kubectl
         uses: azure/setup-kubectl@829323503d1be3d00ca8346e5391ca0b07a9ab0d # v5.1.0
+        with:
+          # Keep equal to kubectl in .tool-versions.
+          version: v1.37.1
 
       - name: Render install manifest
         run: |
-          sed -i \
-            -e "s/newTag: latest/newTag: ${GITHUB_REF_NAME}/" \
-            deploy/overlays/release/kustomization.yaml
-          mkdir -p dist-manifests
-          kubectl kustomize deploy/overlays/release > dist-manifests/turnip-install.yaml
+          overlay=deploy/overlays/release/kustomization.yaml
+          sed -i -e "s/newTag: pin-a-tag/newTag: ${TAG}/" "$overlay"
+          if ! grep -qF "newTag: ${TAG}" "$overlay"; then
+            echo "::error::$overlay has no newTag: pin-a-tag to replace"
+            exit 1
+          fi
+          kubectl kustomize deploy/overlays/release > turnip-install.yaml
 
-      - name: Log in to ghcr.io
-        uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4.6.0
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Run goreleaser
-        uses: goreleaser/goreleaser-action@f06c13b6b1a9625abc9e6e439d9c05a8f2190e94 # v7.2.3
-        with:
-          distribution: goreleaser
-          version: latest
-          args: release --clean
+      - name: Create the GitHub Release
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          prerelease=()
+          if [[ "$TAG" == *-* ]]; then
+            prerelease=(--prerelease)
+          fi
+          gh release create "$TAG" turnip-install.yaml \
+            --generate-notes --verify-tag "${prerelease[@]}"

@@ -16,9 +16,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/ivanvc/turnip/internal/plugin"
-	"github.com/ivanvc/turnip/internal/provisioning"
-	"github.com/ivanvc/turnip/internal/rpc"
+	"github.com/turnip-sh/turnip/internal/plugin"
+	"github.com/turnip-sh/turnip/internal/provisioning"
+	"github.com/turnip-sh/turnip/internal/rpc"
 )
 
 // safeBuffer is a mutex-guarded io.Writer/fmt.Stringer, since the test

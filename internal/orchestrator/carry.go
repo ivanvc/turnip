@@ -9,7 +9,7 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/ivanvc/turnip/internal/github"
+	"github.com/turnip-sh/turnip/internal/github"
 )
 
 // dispatchFunc starts one Target's Operation as part of a trigger's

@@ -7,11 +7,11 @@ import (
 	"log/slog"
 	"time"
 
-	"github.com/ivanvc/turnip/internal/github"
-	"github.com/ivanvc/turnip/internal/lock"
-	"github.com/ivanvc/turnip/internal/metrics"
-	"github.com/ivanvc/turnip/internal/plugin"
-	"github.com/ivanvc/turnip/internal/rpc"
+	"github.com/turnip-sh/turnip/internal/github"
+	"github.com/turnip-sh/turnip/internal/lock"
+	"github.com/turnip-sh/turnip/internal/metrics"
+	"github.com/turnip-sh/turnip/internal/plugin"
+	"github.com/turnip-sh/turnip/internal/rpc"
 )
 
 var _ rpc.OperationHandler = (*Orchestrator)(nil)

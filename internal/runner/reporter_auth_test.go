@@ -15,8 +15,8 @@ import (
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/test/bufconn"
 
-	pb "github.com/ivanvc/turnip/internal/grpc/turnip/v1"
-	"github.com/ivanvc/turnip/internal/rpc"
+	pb "github.com/turnip-sh/turnip/internal/grpc/turnip/v1"
+	"github.com/turnip-sh/turnip/internal/rpc"
 )
 
 // recordingServer accepts every stream and records the metadata each one

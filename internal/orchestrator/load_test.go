@@ -13,7 +13,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/ivanvc/turnip/internal/github"
+	"github.com/turnip-sh/turnip/internal/github"
 )
 
 // load_test.go validates Requirement 1.4 of the ha-validation slice: 100

@@ -21,7 +21,7 @@ func envMap(overrides map[string]string) func(string) string {
 		"TURNIP_HTTP_ADDR":             ":8080",
 		"TURNIP_GRPC_ADDR":             ":9090",
 		"TURNIP_RUNNER_SERVER_ADDR":    "turnip-server:9090",
-		"TURNIP_RUNNER_IMAGE":          "ghcr.io/ivanvc/turnip-runner:test",
+		"TURNIP_RUNNER_IMAGE":          "ghcr.io/turnip-sh/turnip/runner:v0.0.0-test",
 	}
 	for k, v := range overrides {
 		if v == "" {
@@ -45,7 +45,7 @@ func TestConfigFromEnv_FullyPopulated(t *testing.T) {
 	assert.Equal(t, ":9090", cfg.GRPCAddr)
 	assert.Equal(t, "turnip-server:9090", cfg.RunnerServerAddr)
 	assert.False(t, cfg.MinimizeOutdatedPlanComments)
-	assert.Equal(t, "ghcr.io/ivanvc/turnip-runner:test", cfg.RunnerImage)
+	assert.Equal(t, "ghcr.io/turnip-sh/turnip/runner:v0.0.0-test", cfg.RunnerImage)
 }
 
 func TestConfigFromEnv_MinimizeFlagDefaultsFalse(t *testing.T) {
@@ -66,9 +66,9 @@ func TestConfigFromEnv_MinimizeFlagInvalidValue(t *testing.T) {
 }
 
 func TestConfigFromEnv_RunnerImageRoundTrip(t *testing.T) {
-	cfg, err := ConfigFromEnv(envMap(map[string]string{"TURNIP_RUNNER_IMAGE": "ghcr.io/ivanvc/turnip-runner:v1.2.3"}), NewPluginRegistry())
+	cfg, err := ConfigFromEnv(envMap(map[string]string{"TURNIP_RUNNER_IMAGE": "ghcr.io/turnip-sh/turnip/runner:v1.2.3"}), NewPluginRegistry())
 	require.NoError(t, err)
-	assert.Equal(t, "ghcr.io/ivanvc/turnip-runner:v1.2.3", cfg.RunnerImage)
+	assert.Equal(t, "ghcr.io/turnip-sh/turnip/runner:v1.2.3", cfg.RunnerImage)
 }
 
 func TestConfigFromEnv_LogLevelRoundTrip(t *testing.T) {

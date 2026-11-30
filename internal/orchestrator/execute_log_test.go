@@ -12,7 +12,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/ivanvc/turnip/internal/github"
+	"github.com/turnip-sh/turnip/internal/github"
 )
 
 // captureLogs points the process-wide slog default at a buffer for the

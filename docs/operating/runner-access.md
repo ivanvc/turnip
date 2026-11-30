@@ -280,8 +280,8 @@ container:
 
 | Container | Runner identity | Audience | May |
 |---|---|---|---|
-| `clone` (init container) | clone identity | `turnip.ivan.vc/clone` | fetch a GitHub credential, report |
-| `runner` (runs the tool) | report identity | `turnip.ivan.vc` | report only |
+| `clone` (init container) | clone identity | `turnip.sh/clone` | fetch a GitHub credential, report |
+| `runner` (runs the tool) | report identity | `turnip.sh` | report only |
 
 The container that runs the tool holds only the report identity, and the
 Server refuses a GitHub credential to any caller without the clone

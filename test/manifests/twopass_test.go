@@ -46,7 +46,7 @@ kind: ImageTagTransformer
 metadata:
   name: server-image
 imageTag:
-  name: ghcr.io/ivanvc/turnip-server
+  name: ghcr.io/turnip-sh/turnip/server
   newTag: v9.9.9
 `,
 		"role-namespace.yaml": `apiVersion: builtin
@@ -123,7 +123,7 @@ transformers:
 		}
 	}
 	require.Equal(t, 1, found, "TURNIP_RUNNER_NAMESPACE entry")
-	assert.Equal(t, []string{"ghcr.io/ivanvc/turnip-server:v9.9.9"}, images)
+	assert.Equal(t, []string{"ghcr.io/turnip-sh/turnip/server:v9.9.9"}, images)
 
 	assert.Equal(t, "ops-runners", find(t, objs, "Role", "turnip-server").Metadata.Namespace)
 	assert.Equal(t, "ops-runners", find(t, objs, "RoleBinding", "turnip-server").Metadata.Namespace)

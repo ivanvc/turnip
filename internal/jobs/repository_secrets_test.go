@@ -14,7 +14,7 @@ import (
 	"k8s.io/utils/ptr"
 	"pgregory.net/rapid"
 
-	"github.com/ivanvc/turnip/internal/config"
+	"github.com/turnip-sh/turnip/internal/config"
 )
 
 const testRepositoryID = int64(123456789)

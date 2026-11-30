@@ -11,7 +11,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/ivanvc/turnip/internal/github"
+	"github.com/turnip-sh/turnip/internal/github"
 )
 
 // fakePRClient is a scriptable github.GitHubClient for pullrequest.go's

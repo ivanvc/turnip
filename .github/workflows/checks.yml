@@ -1,0 +1,58 @@
+name: Checks
+
+# Called by ci.yml and release.yml: everything a commit must pass before
+# its images are published.
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    services:
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - uses: actions/setup-go@d35c59abb061a4a6fb18e82ac0862c26744d6ab5 # v5.5.0
+        with:
+          go-version-file: go.mod
+
+      - name: Install buf
+        uses: bufbuild/buf-setup-action@a47c93e0b1648d5651a065437926377d060baa99 # v1.50.0
+
+      - name: Build
+        run: go build ./...
+
+      - name: Docs links
+        run: make docs-check
+
+      - name: Test
+        env:
+          TURNIP_TEST_REDIS_ADDR: localhost:6379
+        run: go test -race ./...
+
+      - name: Lint
+        run: make lint
+
+      - name: Workflows
+        run: make workflows-check
+
+      - name: Proto freshness
+        run: |
+          cd proto && buf generate
+          git diff --exit-code
+
+      - name: Install kubectl
+        uses: azure/setup-kubectl@829323503d1be3d00ca8346e5391ca0b07a9ab0d # v5.1.0
+        with:
+          # Keep equal to kubectl in .tool-versions.
+          version: v1.37.1
+
+      - name: Validate Kustomize manifests
+        run: make manifests-check

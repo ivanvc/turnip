@@ -120,7 +120,7 @@ func statusWithPod(t *testing.T, podStatus corev1.PodStatus) *JobStatus {
 
 const (
 	wantToolImageID   = "ghcr.io/helmfile/helmfile@sha256:1111111111111111111111111111111111111111111111111111111111111111"
-	wantRunnerImageID = "ghcr.io/ivanvc/turnip-runner@sha256:2222222222222222222222222222222222222222222222222222222222222222"
+	wantRunnerImageID = "ghcr.io/turnip-sh/turnip/runner@sha256:2222222222222222222222222222222222222222222222222222222222222222"
 )
 
 // Under RunInImage the runner container runs the tool's image, so its

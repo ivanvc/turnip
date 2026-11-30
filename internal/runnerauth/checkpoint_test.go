@@ -40,12 +40,12 @@ import (
 	"k8s.io/client-go/kubernetes/fake"
 	k8stesting "k8s.io/client-go/testing"
 
-	"github.com/ivanvc/turnip/internal/config"
-	pb "github.com/ivanvc/turnip/internal/grpc/turnip/v1"
-	"github.com/ivanvc/turnip/internal/jobs"
-	"github.com/ivanvc/turnip/internal/provisioning"
-	"github.com/ivanvc/turnip/internal/rpc"
-	"github.com/ivanvc/turnip/internal/runnerauth"
+	"github.com/turnip-sh/turnip/internal/config"
+	pb "github.com/turnip-sh/turnip/internal/grpc/turnip/v1"
+	"github.com/turnip-sh/turnip/internal/jobs"
+	"github.com/turnip-sh/turnip/internal/provisioning"
+	"github.com/turnip-sh/turnip/internal/rpc"
+	"github.com/turnip-sh/turnip/internal/runnerauth"
 )
 
 const (
@@ -106,7 +106,7 @@ func buildOperationPod(t *testing.T, tool, version string, spec provisioning.Spe
 		CommitSHA:    "abc123",
 		BaseCommit:   "def456",
 		ServerAddr:   "server.turnip.svc:9443",
-		RunnerImage:  "ghcr.io/ivanvc/turnip-runner:test",
+		RunnerImage:  "ghcr.io/turnip-sh/turnip/runner:v0.0.0-test",
 		Provisioning: spec,
 		ImageRef:     spec.Image + ":" + version,
 	})

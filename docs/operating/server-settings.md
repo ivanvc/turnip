@@ -34,7 +34,7 @@ out of the warning.
 | `TURNIP_HTTP_ADDR` | no | `:8080` | HTTP bind address (webhooks, `/healthz`, `/readyz`, `/metrics`). The default is the port `deploy/base` exposes; set it only if you also change that port |
 | `TURNIP_GRPC_ADDR` | no | `:9090` | gRPC bind address (Runner to Server log/result streaming). The default is the port `deploy/base` exposes; set it only if you also change that port |
 | `TURNIP_RUNNER_SERVER_ADDR` | yes, set by `deploy/base` in the Deployment's `env` (`turnip-server.<Server namespace>.svc:9090`) | | address a Runner Pod dials to reach this Server: a Service DNS name, not the bind address above. `deploy/base` builds it from the Pod's own namespace, so a value in `turnip-server-config` has no effect; to change it, patch that `env` entry (see [Choosing namespaces](deployment.md#choosing-namespaces)) |
-| `TURNIP_RUNNER_IMAGE` | yes | | the Runner container image a deployed Server creates Jobs with; pin it to the Server's release tag |
+| `TURNIP_RUNNER_IMAGE` | yes | | the Runner container image a deployed Server creates Jobs with; pin it to the same version or commit SHA tag as the Server image, see [Pinning the images](deployment.md#pinning-the-images) |
 | `TURNIP_LOG_LEVEL` | no | `info` | [the Server's own log level](#log-level): `debug`, `info`, `warn` or `error`, case-insensitive; unset or unrecognized defaults to `info` |
 | `TURNIP_MINIMIZE_OUTDATED_PLAN_COMMENTS` | no | `false` | collapse an older plan comment on the same pull request once a newer one supersedes it |
 | `TURNIP_MAX_COMMENTS_PER_PROJECT` | no | `5` | [the most comment bodies one project's output may take](#comment-size) in a results comment; a positive integer |

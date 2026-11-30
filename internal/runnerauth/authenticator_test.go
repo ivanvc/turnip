@@ -15,8 +15,8 @@ import (
 	"k8s.io/client-go/kubernetes/fake"
 	k8stesting "k8s.io/client-go/testing"
 
-	"github.com/ivanvc/turnip/internal/jobs"
-	"github.com/ivanvc/turnip/internal/rpc"
+	"github.com/turnip-sh/turnip/internal/jobs"
+	"github.com/turnip-sh/turnip/internal/rpc"
 )
 
 const testNamespace = "turnip"
@@ -153,6 +153,23 @@ func TestAuthenticate_TokenForAnotherAudienceIsRefused(t *testing.T) {
 	require.ErrorIs(t, err, rpc.ErrInvalidCredential)
 	assert.Contains(t, err.Error(), jobs.ReportAudience)
 	assert.Contains(t, err.Error(), jobs.CloneAudience)
+}
+
+// A token minted for the former report audience, from before turnip's
+// audiences moved under turnip.sh, is refused as an unrecognized caller,
+// which the RPC interceptor answers as Unauthenticated.
+func TestAuthenticate_FormerReportAudienceIsRefused(t *testing.T) {
+	const formerAudience = "turnip.ivan.vc"
+
+	auth, _ := newAuthenticator(t,
+		review{authenticated: true, audiences: []string{formerAudience}, podUID: "pod-uid-1"},
+		operationPod{operationID: "op-1", jobName: "turnip-runner-a", podUID: "pod-uid-1"},
+	)
+
+	_, err := auth.Authenticate(context.Background(), "token", "op-1")
+	require.Error(t, err)
+	require.ErrorIs(t, err, rpc.ErrInvalidCredential)
+	assert.NotErrorIs(t, err, rpc.ErrNotBound)
 }
 
 // A cluster that cannot say which Pod a token belongs to gets a refusal,
@@ -322,7 +339,7 @@ func TestAuthenticate_NeitherAudienceIsRefused(t *testing.T) {
 		"another audience":         {"https://kubernetes.default.svc"},
 		"a lookalike of clone":     {jobs.CloneAudience + "/"},
 		"a lookalike of report":    {"https://" + jobs.ReportAudience},
-		"report audience's parent": {"ivan.vc"},
+		"report audience's parent": {"sh"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			auth, _ := newAuthenticator(t,

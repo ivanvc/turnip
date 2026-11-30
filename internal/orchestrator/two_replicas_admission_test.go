@@ -12,8 +12,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/ivanvc/turnip/internal/github"
-	"github.com/ivanvc/turnip/internal/lock"
+	"github.com/turnip-sh/turnip/internal/github"
+	"github.com/turnip-sh/turnip/internal/lock"
 )
 
 // Task 6.1: two replicas dispatching for one Project at the same moment,

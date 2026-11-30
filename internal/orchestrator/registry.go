@@ -3,7 +3,7 @@ package orchestrator
 import (
 	"slices"
 
-	"github.com/ivanvc/turnip/internal/plugin"
+	"github.com/turnip-sh/turnip/internal/plugin"
 )
 
 // PluginRegistry maps a tool name to its Plugin implementation, used to

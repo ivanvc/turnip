@@ -4,8 +4,8 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/ivanvc/turnip/internal/github"
-	"github.com/ivanvc/turnip/internal/rpc"
+	"github.com/turnip-sh/turnip/internal/github"
+	"github.com/turnip-sh/turnip/internal/rpc"
 )
 
 // CloneCredential mints the GitHub credential for one Operation's clone,

@@ -28,11 +28,11 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/ivanvc/turnip/internal/jobs"
-	"github.com/ivanvc/turnip/internal/plugin"
-	"github.com/ivanvc/turnip/internal/rpc"
-	"github.com/ivanvc/turnip/internal/runner"
-	"github.com/ivanvc/turnip/internal/runnerauth"
+	"github.com/turnip-sh/turnip/internal/jobs"
+	"github.com/turnip-sh/turnip/internal/plugin"
+	"github.com/turnip-sh/turnip/internal/rpc"
+	"github.com/turnip-sh/turnip/internal/runner"
+	"github.com/turnip-sh/turnip/internal/runnerauth"
 )
 
 const (

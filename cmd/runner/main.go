@@ -7,8 +7,8 @@ import (
 	"os/signal"
 	"syscall"
 
-	"github.com/ivanvc/turnip/internal/logging"
-	"github.com/ivanvc/turnip/internal/runner"
+	"github.com/turnip-sh/turnip/internal/logging"
+	"github.com/turnip-sh/turnip/internal/runner"
 )
 
 func main() {

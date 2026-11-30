@@ -10,7 +10,7 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
-	pb "github.com/ivanvc/turnip/internal/grpc/turnip/v1"
+	pb "github.com/turnip-sh/turnip/internal/grpc/turnip/v1"
 )
 
 // LogLine is one line of an Operation's output, decoupled from the

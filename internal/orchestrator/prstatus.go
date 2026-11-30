@@ -10,7 +10,7 @@ import (
 
 	"github.com/redis/go-redis/v9"
 
-	"github.com/ivanvc/turnip/internal/lock"
+	"github.com/turnip-sh/turnip/internal/lock"
 )
 
 // prStatusTTL bounds a Pull_Request_Record's life. Sized like

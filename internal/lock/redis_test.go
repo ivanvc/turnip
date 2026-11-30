@@ -13,7 +13,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/ivanvc/turnip/internal/plugin"
+	"github.com/turnip-sh/turnip/internal/plugin"
 )
 
 // testRecordTTL is the Operation Record TTL the tests construct with.

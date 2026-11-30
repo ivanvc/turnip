@@ -93,6 +93,28 @@ starting point for a real deployment.
 
 ## Installing turnip
 
+### Pinning the images
+
+turnip publishes two images, `ghcr.io/turnip-sh/turnip/server` and
+`ghcr.io/turnip-sh/turnip/runner`, each for `linux/amd64` and
+`linux/arm64`. There is no `latest` tag. You pin both to the same tag,
+and the tag is one of:
+
+| Tag | When it exists | Where to find it |
+|---|---|---|
+| a commit's full 40-character SHA | every push to `main` whose checks pass publishes it | the commit's page on [GitHub](https://github.com/turnip-sh/turnip/commits/main) (copy the full SHA, not the short one) |
+| a version, `vX.Y.Z` | a release publishes it | the [releases page](https://github.com/turnip-sh/turnip/releases) |
+
+The Server image is set in your Kustomize `images:` entry (or a Helmfile
+release's `ImageTagTransformer`); the Runner image is the
+`TURNIP_RUNNER_IMAGE` setting. The steps below show both.
+
+The base's Deployment runs `ghcr.io/turnip-sh/turnip/server:pin-a-tag`.
+`pin-a-tag` is a placeholder, not a tag that exists: applying the base
+without replacing it fails to pull the image. The single-file install
+below has the release's tag already in place for the Server, but you still
+set `TURNIP_RUNNER_IMAGE` yourself.
+
 ### With Kustomize (recommended)
 
 Rather than applying a static file and then patching in your
@@ -103,16 +125,19 @@ credentials Secret) as one consistent set, applied in one command.
 
 **Step 1**: in a directory of your choice (ideally one you keep under
 version control), reference turnip's base as a remote resource, pinned to
-a real release tag (never an unpinned branch), so an upgrade is a
-deliberate edit to this file, not something that happens underneath you:
+a release tag or a commit's full SHA (never an unpinned branch), so an
+upgrade is a deliberate edit to this file, not something that happens
+underneath you. Use the same tag for the base, the Server image and the
+Runner image; the examples use a release, `vX.Y.Z`, and the commit form
+follows them:
 
 ```yaml
 # kustomization.yaml
 namespace: turnip-system
 resources:
-  - github.com/ivanvc/turnip//deploy/base?ref=vX.Y.Z
+  - github.com/turnip-sh/turnip//deploy/base?ref=vX.Y.Z
 transformers:
-  - github.com/ivanvc/turnip//deploy/transformers/namespaces?ref=vX.Y.Z
+  - github.com/turnip-sh/turnip//deploy/transformers/namespaces?ref=vX.Y.Z
 ```
 
 The `namespace:` and `transformers:` lines are both required, even if you
@@ -122,17 +147,17 @@ its Runner Jobs share it; separating the Runner namespace is recommended
 and adds a Role patch and one transformer line. See
 [Choosing namespaces](#choosing-namespaces) below for both.
 
-**Step 2**: set your Server's own image tag to match, and three
+**Step 2**: pin your Server's own image (replacing the base's `pin-a-tag`, see [Pinning the images](#pinning-the-images)) to a version or a commit SHA, and three
 ConfigMap values: the Redis address, the GitHub App's id and the Runner
 image, which have no sane shared default (every environment's Redis and
 GitHub App are different, and the Runner image is pinned to the same
-release tag as the Server). The base ships no ConfigMap, so you create
+tag as the Server). The base ships no ConfigMap, so you create
 `turnip-server-config` with a generator, the way you create the Secret in
 step 3:
 
 ```yaml
 images:
-  - name: ghcr.io/ivanvc/turnip-server
+  - name: ghcr.io/turnip-sh/turnip/server
     newTag: vX.Y.Z
 
 configMapGenerator:
@@ -140,7 +165,21 @@ configMapGenerator:
     literals:
       - TURNIP_REDIS_ADDR=<your-redis-host>:6379
       - TURNIP_GITHUB_APP_ID=<your-github-app-id>
-      - TURNIP_RUNNER_IMAGE=ghcr.io/ivanvc/turnip-runner:vX.Y.Z
+      - TURNIP_RUNNER_IMAGE=ghcr.io/turnip-sh/turnip/runner:vX.Y.Z
+```
+
+To run the build of a commit on `main` rather than a release, write the
+commit's full SHA in all three places (the base's `?ref=`, the Server's
+`newTag` and `TURNIP_RUNNER_IMAGE`):
+
+```yaml
+resources:
+  - github.com/turnip-sh/turnip//deploy/base?ref=<commit sha>
+images:
+  - name: ghcr.io/turnip-sh/turnip/server
+    newTag: <commit sha>
+# ...and in turnip-server-config:
+#   TURNIP_RUNNER_IMAGE=ghcr.io/turnip-sh/turnip/runner:<commit sha>
 ```
 
 Every setting goes in this ConfigMap; you never patch the Deployment for
@@ -190,9 +229,9 @@ and keep the `namespaces` line:
 ```yaml
 namespace: ops
 resources:
-  - github.com/ivanvc/turnip//deploy/base?ref=vX.Y.Z
+  - github.com/turnip-sh/turnip//deploy/base?ref=vX.Y.Z
 transformers:
-  - github.com/ivanvc/turnip//deploy/transformers/namespaces?ref=vX.Y.Z
+  - github.com/turnip-sh/turnip//deploy/transformers/namespaces?ref=vX.Y.Z
 ```
 
 The Server, its Role and RoleBinding, and the Runner Jobs all move to
@@ -220,10 +259,10 @@ Role back, while transformers run after it.
 # kustomization.yaml
 namespace: ops
 resources:
-  - github.com/ivanvc/turnip//deploy/base?ref=vX.Y.Z
+  - github.com/turnip-sh/turnip//deploy/base?ref=vX.Y.Z
 transformers:
   - runner-role-namespace.yaml
-  - github.com/ivanvc/turnip//deploy/transformers/runner-namespace?ref=vX.Y.Z
+  - github.com/turnip-sh/turnip//deploy/transformers/runner-namespace?ref=vX.Y.Z
 # ...the configMapGenerator and secretGenerator of steps 2 and 3
 ```
 
@@ -364,7 +403,7 @@ releases:
             data:
               TURNIP_REDIS_ADDR: <your-redis-host>:6379
               TURNIP_GITHUB_APP_ID: "<your-github-app-id>"
-              TURNIP_RUNNER_IMAGE: ghcr.io/ivanvc/turnip-runner:vX.Y.Z
+              TURNIP_RUNNER_IMAGE: ghcr.io/turnip-sh/turnip/runner:vX.Y.Z
               TURNIP_REDIS_PASSWORD_PATH: /etc/turnip/secrets/redis-password
 
   - name: turnip-secrets
@@ -383,7 +422,7 @@ releases:
 
   - name: turnip
     namespace: turnip-system
-    chart: git::https://github.com/ivanvc/turnip.git@deploy/base?ref=vX.Y.Z
+    chart: git::https://github.com/turnip-sh/turnip.git@deploy/base?ref=vX.Y.Z
     needs:
       - turnip-system/turnip-config
       - turnip-system/turnip-secrets
@@ -393,7 +432,7 @@ releases:
         metadata:
           name: server-image
         imageTag:
-          name: ghcr.io/ivanvc/turnip-server
+          name: ghcr.io/turnip-sh/turnip/server
           newTag: vX.Y.Z
       # Only when separating the Runner namespace (see Choosing
       # namespaces): the Role's namespace, then the contents of
@@ -447,17 +486,14 @@ kubectl rollout restart deployment/turnip-server -n turnip-system
 ### Quick install (single file)
 
 If you'd rather not write any Kustomize yourself, every
-[GitHub Release](https://github.com/ivanvc/turnip/releases) also ships a
+[GitHub Release](https://github.com/turnip-sh/turnip/releases) also ships a
 single, already-rendered manifest, `turnip-install.yaml`, built by CI
 from `deploy/overlays/release/` with that release's own image tag already
 baked in:
 
 ```sh
-# A specific version:
-kubectl apply -f https://github.com/ivanvc/turnip/releases/download/vX.Y.Z/turnip-install.yaml
+kubectl apply -f https://github.com/turnip-sh/turnip/releases/download/vX.Y.Z/turnip-install.yaml
 
-# Always the latest release:
-kubectl apply -f https://github.com/ivanvc/turnip/releases/latest/download/turnip-install.yaml
 ```
 
 Unlike the Kustomize path above, this one *does* need follow-up
@@ -473,7 +509,7 @@ kubectl create namespace turnip-system
 kubectl create configmap turnip-server-config -n turnip-system \
   --from-literal=TURNIP_REDIS_ADDR=<your-redis-host>:6379 \
   --from-literal=TURNIP_GITHUB_APP_ID=<your-github-app-id> \
-  --from-literal=TURNIP_RUNNER_IMAGE=ghcr.io/ivanvc/turnip-runner:vX.Y.Z
+  --from-literal=TURNIP_RUNNER_IMAGE=ghcr.io/turnip-sh/turnip/runner:vX.Y.Z
 
 kubectl create secret generic turnip-server-secrets -n turnip-system \
   --from-literal=webhook-secret=<your-webhook-secret> \
@@ -588,6 +624,15 @@ pushing to a pull request in the repository. Each should show `200`. A
 `TURNIP_GITHUB_WEBHOOK_SECRET`; a `404` means the URL's path is not
 `/github/webhook`.
 
+### Upgrading across the images change
+
+An Operation that is running while the Server is upgraded across the
+change that moved the images to `ghcr.io/turnip-sh/turnip` and renamed
+the labels and Runner audiences fails, and must be run again. Its Job carries the old labels and its
+Runner's token carries the old audience, so the new Server neither
+recognizes the Job nor accepts the token. Upgrade with nothing running:
+wait for in-flight plans and applies to finish, then deploy.
+
 ### Upgrading an installation created before the webhook moved
 
 turnip used to serve webhooks at the root path. If your GitHub App still
@@ -674,7 +719,7 @@ Grafana operators auto-discover dashboards by). It isn't part of
 `turnip-install.yaml`; apply it separately if you want it:
 
 ```sh
-kubectl apply -k https://github.com/ivanvc/turnip/deploy/components/grafana-dashboard?ref=vX.Y.Z
+kubectl apply -k https://github.com/turnip-sh/turnip/deploy/components/grafana-dashboard?ref=vX.Y.Z
 ```
 
 (Or, from a local clone: `kubectl apply -k deploy/components/grafana-dashboard`.)

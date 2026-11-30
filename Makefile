@@ -1,15 +1,15 @@
-.PHONY: build docker-build docker-push test docs-check test-load test-kind lint manifests-check fmt proto-gen clean
+.PHONY: build docker-build docker-push test docs-check test-load test-kind lint manifests-check workflows-check fmt proto-gen clean
 
 BIN_DIR := bin
 SERVER_BIN := $(BIN_DIR)/server
 RUNNER_BIN := $(BIN_DIR)/runner
 
-# DOCKER_REGISTRY is a single repo path (not a namespace) -- docker-build/
-# docker-push distinguish server vs. runner by tag prefix, not by repo
-# name, so a non-default registry should follow that same convention.
-# Override per-invocation, e.g. `make docker-push DOCKER_REGISTRY=ghcr.io/ivanvc/turnip`.
-DOCKER_REGISTRY ?= docker.io/ivan/turnip
-TAG ?= $(shell git rev-parse --short=7 HEAD)
+# IMAGE_REPO is the repository path the two images share: the Server is
+# $(IMAGE_REPO)/server and the Runner is $(IMAGE_REPO)/runner. TAG is the
+# full 40-character commit SHA of HEAD. Override per invocation, e.g.
+# `make docker-build IMAGE_REPO=localhost/turnip TAG=dev`.
+IMAGE_REPO ?= ghcr.io/turnip-sh/turnip
+TAG ?= $(shell git rev-parse HEAD)
 
 build: $(SERVER_BIN) $(RUNNER_BIN)
 
@@ -19,13 +19,26 @@ $(SERVER_BIN):
 $(RUNNER_BIN):
 	go build -o $(RUNNER_BIN) ./cmd/runner
 
+# docker-build builds both images for the local platform and loads them
+# into the local Docker image store.
 docker-build:
-	docker build -f build/server/Dockerfile -t $(DOCKER_REGISTRY):server-$(TAG) .
-	docker build -f build/runner/Dockerfile -t $(DOCKER_REGISTRY):runner-$(TAG) .
+	docker buildx build --load -f build/server/Dockerfile -t $(IMAGE_REPO)/server:$(TAG) .
+	docker buildx build --load -f build/runner/Dockerfile -t $(IMAGE_REPO)/runner:$(TAG) .
 
-docker-push: docker-build
-	docker push $(DOCKER_REGISTRY):server-$(TAG)
-	docker push $(DOCKER_REGISTRY):runner-$(TAG)
+# docker-push builds both images for linux/amd64 and linux/arm64 and
+# pushes them. Needs a buildx builder that supports multi-platform
+# builds and a registry login. A published tag never moves, as CI holds
+# it, so it refuses a working tree that differs from HEAD (whose SHA is
+# the default tag) and a tag that already exists.
+docker-push:
+	@git diff --quiet HEAD -- || { echo "docker-push: the working tree differs from HEAD; commit or stash first, so the tag names the code it holds" >&2; exit 1; }
+	@for image in server runner; do \
+		if docker buildx imagetools inspect $(IMAGE_REPO)/$$image:$(TAG) >/dev/null 2>&1; then \
+			echo "docker-push: $(IMAGE_REPO)/$$image:$(TAG) already exists; a published tag is never pushed again" >&2; exit 1; \
+		fi; \
+	done
+	docker buildx build --platform linux/amd64,linux/arm64 --push -f build/server/Dockerfile -t $(IMAGE_REPO)/server:$(TAG) .
+	docker buildx build --platform linux/amd64,linux/arm64 --push -f build/runner/Dockerfile -t $(IMAGE_REPO)/runner:$(TAG) .
 
 test: docs-check
 	go test -race ./...
@@ -117,10 +130,10 @@ test-kind:
 	set -e; \
 	trap 'kind delete cluster --name $(KIND_CLUSTER)' EXIT; \
 	kind create cluster --name $(KIND_CLUSTER); \
-	docker build -f build/server/Dockerfile -t ghcr.io/ivanvc/turnip-server:dev .; \
-	docker build -f build/runner/Dockerfile -t ghcr.io/ivanvc/turnip-runner:dev .; \
-	kind load docker-image ghcr.io/ivanvc/turnip-server:dev --name $(KIND_CLUSTER); \
-	kind load docker-image ghcr.io/ivanvc/turnip-runner:dev --name $(KIND_CLUSTER); \
+	docker buildx build --load -f build/server/Dockerfile -t $(IMAGE_REPO)/server:dev .; \
+	docker buildx build --load -f build/runner/Dockerfile -t $(IMAGE_REPO)/runner:dev .; \
+	kind load docker-image $(IMAGE_REPO)/server:dev --name $(KIND_CLUSTER); \
+	kind load docker-image $(IMAGE_REPO)/runner:dev --name $(KIND_CLUSTER); \
 	kubectl create namespace turnip-system; \
 	kubectl create namespace turnip-runners; \
 	KEY=$$(mktemp); \
@@ -143,6 +156,12 @@ lint: $(GOLANGCI_LINT)
 # never touch turnip's go.mod). Needs kubectl on PATH.
 manifests-check:
 	kubectl kustomize deploy/overlays/kind | go tool -modfile=tools/go.mod kubeconform -strict -summary
+
+# workflows-check lints .github/workflows with actionlint, run from
+# tools/go.mod like kubeconform. It runs shellcheck over each run: script
+# when shellcheck is on PATH (CI's runners have it).
+workflows-check:
+	go tool -modfile=tools/go.mod actionlint
 
 fmt:
 	gofmt -w .

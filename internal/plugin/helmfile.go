@@ -6,7 +6,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/ivanvc/turnip/internal/provisioning"
+	"github.com/turnip-sh/turnip/internal/provisioning"
 )
 
 // HelmfilePlugin implements Plugin by shelling out to the helmfile CLI.

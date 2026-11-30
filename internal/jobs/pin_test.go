@@ -11,8 +11,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/ivanvc/turnip/internal/config"
-	"github.com/ivanvc/turnip/internal/provisioning"
+	"github.com/turnip-sh/turnip/internal/config"
+	"github.com/turnip-sh/turnip/internal/provisioning"
 )
 
 // pinnedHelmfileInput is the Project and OperationParams the pinned Job is
@@ -44,7 +44,7 @@ func pinnedHelmfileInput() (config.Project, OperationParams) {
 		CommitSHA:      "abc123",
 		BaseCommit:     "def456",
 		ServerAddr:     "server.turnip.svc:9443",
-		RunnerImage:    "ghcr.io/ivanvc/turnip-runner:test",
+		RunnerImage:    "ghcr.io/turnip-sh/turnip/runner:v0.0.0-test",
 		ServiceAccount: "turnip-runner",
 		Submodules:     "recursive",
 		Provisioning: provisioning.Spec{
@@ -124,9 +124,9 @@ func TestBuildJob_PinnedHelmfileJob(t *testing.T) {
 		ObjectMeta: metav1.ObjectMeta{
 			GenerateName: "turnip-runner-",
 			Labels: map[string]string{
-				"app.kubernetes.io/name":      "turnip-runner",
-				"turnip.ivan.vc/operation-id": "op-123",
-				"turnip.ivan.vc/project":      "web",
+				"app.kubernetes.io/name": "turnip-runner",
+				OperationIDLabel:         "op-123",
+				ProjectLabel:             "web",
 			},
 		},
 		Spec: batchv1.JobSpec{
@@ -141,13 +141,13 @@ func TestBuildJob_PinnedHelmfileJob(t *testing.T) {
 					InitContainers: []corev1.Container{
 						{
 							Name:         "copy-runner",
-							Image:        "ghcr.io/ivanvc/turnip-runner:test",
+							Image:        "ghcr.io/turnip-sh/turnip/runner:v0.0.0-test",
 							Command:      []string{"sh", "-c", "cp /runner /turnip/bin/runner"},
 							VolumeMounts: []corev1.VolumeMount{binMount},
 						},
 						{
 							Name:         "clone",
-							Image:        "ghcr.io/ivanvc/turnip-runner:test",
+							Image:        "ghcr.io/turnip-sh/turnip/runner:v0.0.0-test",
 							Args:         []string{"clone"},
 							Env:          env(corev1.EnvVar{Name: "TURNIP_CLONE_SUBMODULES", Value: "recursive"}),
 							VolumeMounts: []corev1.VolumeMount{workspaceMount, cloneIdentityMount},
@@ -166,8 +166,8 @@ func TestBuildJob_PinnedHelmfileJob(t *testing.T) {
 					Volumes: []corev1.Volume{
 						{Name: "bin", VolumeSource: corev1.VolumeSource{EmptyDir: &corev1.EmptyDirVolumeSource{}}},
 						{Name: "workspace", VolumeSource: corev1.VolumeSource{EmptyDir: &corev1.EmptyDirVolumeSource{}}},
-						identityVolume("turnip-clone-identity", "turnip.ivan.vc/clone"),
-						identityVolume("turnip-report-identity", "turnip.ivan.vc"),
+						identityVolume("turnip-clone-identity", CloneAudience),
+						identityVolume("turnip-report-identity", ReportAudience),
 					},
 				},
 			},

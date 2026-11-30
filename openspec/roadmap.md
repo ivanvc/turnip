@@ -27,7 +27,7 @@ Nothing is queued; the next is picked from the open changes below.
 | [`helmfile-hook-policy`](changes/helmfile-hook-policy/) | an operator setting that refuses helmfiles declaring hooks | | proposal |
 | [`operation-scheduling`](changes/operation-scheduling/) | a cap on how many Operations run at once, with a fair queue, and per-Project dependencies that order applies | `fix-concurrent-operations`, `fix-invalid-config-check-on-comment` | proposal |
 | [`runner-server-tls`](changes/runner-server-tls/) | TLS on the Runner's gRPC channel, and a Runner that verifies the Server; where the certificate comes from is still open | | proposal |
-| [`org-images`](changes/org-images/) | the project under its `turnip-sh` organization, multi-architecture images published on every push to `main`, and `AGENTS.md`, `CODEOWNERS` and `CONTRIBUTING.md` for contributors | | proposal |
+| [`org-images`](changes/org-images/) | the project under its `turnip-sh` organization, multi-architecture images published on every push to `main`, and `AGENTS.md`, `CODEOWNERS` and `CONTRIBUTING.md` for contributors | | implemented; merged once the repository is transferred |
 | [`signed-images`](changes/signed-images/) | every published image signed with the release workflow's identity, with a signed SBOM per architecture | `org-images` | proposal |
 
 Changes that overlap without depending on each other are best done

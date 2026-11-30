@@ -11,7 +11,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/ivanvc/turnip/internal/lock"
+	"github.com/turnip-sh/turnip/internal/lock"
 )
 
 var testRef = prRef{Owner: "owner", Repo: "repo", PRNumber: 42, HeadSHA: "abc123"}

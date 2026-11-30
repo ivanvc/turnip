@@ -8,7 +8,7 @@ import (
 
 	gh "github.com/google/go-github/v90/github"
 
-	"github.com/ivanvc/turnip/internal/metrics"
+	"github.com/turnip-sh/turnip/internal/metrics"
 )
 
 // WebhookPath is where the Server serves GitHub webhook deliveries.

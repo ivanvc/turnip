@@ -4,7 +4,7 @@ import (
 	"context"
 	"time"
 
-	"github.com/ivanvc/turnip/internal/plugin"
+	"github.com/turnip-sh/turnip/internal/plugin"
 )
 
 // LockState is the lifecycle position of a *held* Lock. The absence of a

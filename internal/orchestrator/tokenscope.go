@@ -10,8 +10,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/ivanvc/turnip/internal/config"
-	"github.com/ivanvc/turnip/internal/github"
+	"github.com/turnip-sh/turnip/internal/config"
+	"github.com/turnip-sh/turnip/internal/github"
 )
 
 // gitmodulesPath is read from the Operation's own commit, through the same

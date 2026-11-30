@@ -3,7 +3,7 @@ kind: Kustomization
 
 # Rendered by .github/workflows/release.yml into a single YAML file
 # attached to every GitHub Release (as turnip-install.yaml): CI
-# substitutes the Server image's `:latest` tag below for the real release
+# substitutes the Server image's `pin-a-tag` tag below for the real release
 # tag before rendering. This overlay is a render source, not something an
 # operator is expected to run `kubectl apply -k` against directly (though
 # nothing stops it: it's just the base plus a correctly tagged image).
@@ -20,5 +20,5 @@ resources:
   - ../../base
 
 images:
-  - name: ghcr.io/ivanvc/turnip-server
-    newTag: latest
+  - name: ghcr.io/turnip-sh/turnip/server
+    newTag: pin-a-tag

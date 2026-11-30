@@ -12,7 +12,7 @@ configMapGenerator:
     literals:
       - TURNIP_REDIS_ADDR=redis:6379
       - TURNIP_GITHUB_APP_ID=1
-      - TURNIP_RUNNER_IMAGE=ghcr.io/ivanvc/turnip-runner:latest
+      - TURNIP_RUNNER_IMAGE=ghcr.io/turnip-sh/turnip/runner:v9.9.9
 secretGenerator:
   - name: turnip-server-secrets
     literals:

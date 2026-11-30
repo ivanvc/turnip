@@ -727,7 +727,7 @@ const file_turnip_v1_operation_proto_rawDesc = "" +
 	"\x18FAILURE_CATEGORY_STOPPED\x10\x062\xda\x01\n" +
 	"\x10OperationService\x12]\n" +
 	"\x10ExecuteOperation\x12\".turnip.v1.ExecuteOperationRequest\x1a#.turnip.v1.ExecuteOperationResponse(\x01\x12g\n" +
-	"\x14FetchCloneCredential\x12&.turnip.v1.FetchCloneCredentialRequest\x1a'.turnip.v1.FetchCloneCredentialResponseB2Z0github.com/ivanvc/turnip/internal/grpc/turnip/v1b\x06proto3"
+	"\x14FetchCloneCredential\x12&.turnip.v1.FetchCloneCredentialRequest\x1a'.turnip.v1.FetchCloneCredentialResponseB5Z3github.com/turnip-sh/turnip/internal/grpc/turnip/v1b\x06proto3"
 
 var (
 	file_turnip_v1_operation_proto_rawDescOnce sync.Once

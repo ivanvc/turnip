@@ -18,7 +18,8 @@ step links to the page that explains it; this page only orders them.
    before it can apply. See
    [Prerequisites](../operating/deployment.md#prerequisites).
 3. **Create the `turnip-system` namespace and install turnip with
-   Kustomize**, pointed at a released version tag. `deploy/base` runs the
+   Kustomize**, pointed at a released version tag, with the Server image pinned to a version or commit SHA (the base's `pin-a-tag` is a placeholder that must be replaced; see
+   [Pinning the images](../operating/deployment.md#pinning-the-images)). `deploy/base` runs the
    Server and its Runner Jobs in that one namespace; your
    `kustomization.yaml` sets `namespace:` and lists the `namespaces`
    transformer. Separating the Runner namespace is recommended, so that a
@@ -28,7 +29,7 @@ step links to the page that explains it; this page only orders them.
    for the rest.
 4. **Set the required settings**: `TURNIP_REDIS_ADDR`,
    `TURNIP_GITHUB_APP_ID`, the GitHub App credentials from step 1, and
-   `TURNIP_RUNNER_IMAGE` pinned to the same release tag as the Server.
+   `TURNIP_RUNNER_IMAGE` pinned to the same tag as the Server.
    The listen addresses default in the Server, and the rest are optional;
    see [Server settings](../operating/server-settings.md).
    Put the GitHub App's webhook secret and private key in the

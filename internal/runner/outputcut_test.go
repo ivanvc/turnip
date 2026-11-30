@@ -12,7 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"pgregory.net/rapid"
 
-	"github.com/ivanvc/turnip/internal/plugin"
+	"github.com/turnip-sh/turnip/internal/plugin"
 )
 
 const (

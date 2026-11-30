@@ -1,7 +1,7 @@
 package rpc
 
 import (
-	pb "github.com/ivanvc/turnip/internal/grpc/turnip/v1"
+	pb "github.com/turnip-sh/turnip/internal/grpc/turnip/v1"
 )
 
 // FailureCategory is which step of an Operation failed, as the Runner

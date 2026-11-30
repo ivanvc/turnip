@@ -8,7 +8,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/ivanvc/turnip/internal/reftable"
+	"github.com/turnip-sh/turnip/internal/reftable"
 )
 
 // turnipYAMLReferencePath is the Reference table checked against the

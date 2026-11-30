@@ -6,7 +6,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	pb "github.com/ivanvc/turnip/internal/grpc/turnip/v1"
+	pb "github.com/turnip-sh/turnip/internal/grpc/turnip/v1"
 )
 
 var allFailureCategories = []FailureCategory{

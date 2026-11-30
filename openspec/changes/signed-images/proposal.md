@@ -57,7 +57,8 @@ operator checks both with the same tools from one page.
 ## Impact
 
 `.github/workflows/` (the publish and release jobs gain the signing and
-SBOM steps and the OIDC token permission they need), `.goreleaser.yaml`,
+SBOM steps and the OIDC token permission they need; with `org-images`,
+that is `images.yml`, which `ci.yml` and `release.yml` call),
 a page or section in `docs/operating/` on verifying images, and
 `SECURITY.md`. No Go code changes.
 

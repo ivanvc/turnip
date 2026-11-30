@@ -26,9 +26,9 @@ import (
 	"github.com/stretchr/testify/require"
 	"google.golang.org/grpc"
 
-	pb "github.com/ivanvc/turnip/internal/grpc/turnip/v1"
-	"github.com/ivanvc/turnip/internal/rpc"
-	"github.com/ivanvc/turnip/internal/runner"
+	pb "github.com/turnip-sh/turnip/internal/grpc/turnip/v1"
+	"github.com/turnip-sh/turnip/internal/rpc"
+	"github.com/turnip-sh/turnip/internal/runner"
 )
 
 const (

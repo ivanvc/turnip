@@ -10,8 +10,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/ivanvc/turnip/internal/plugin"
-	"github.com/ivanvc/turnip/internal/rpc"
+	"github.com/turnip-sh/turnip/internal/plugin"
+	"github.com/turnip-sh/turnip/internal/rpc"
 )
 
 // resultReporter is the subset of *reporter's behavior run.go depends on,

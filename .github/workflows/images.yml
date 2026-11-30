@@ -1,0 +1,99 @@
+name: Images
+
+# Called by ci.yml and release.yml: builds the Server and Runner images
+# for linux/amd64 and linux/arm64 under one tag, and pushes them when
+# asked. It declares no permissions of its own: a caller that pushes
+# grants packages: write to the calling job.
+on:
+  workflow_call:
+    inputs:
+      tag:
+        description: The only tag both images are built and published under.
+        type: string
+        required: true
+      push:
+        description: Push the images to ghcr.io; false builds them only.
+        type: boolean
+        required: true
+
+jobs:
+  image:
+    runs-on: ubuntu-latest
+    strategy:
+      # Each image is built and published on its own, so one failing does
+      # not cancel the other.
+      fail-fast: false
+      matrix:
+        image: [server, runner]
+    env:
+      IMAGE: ghcr.io/turnip-sh/turnip/${{ matrix.image }}:${{ inputs.tag }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          # The build needs no git credentials; .dockerignore keeps .git
+          # out of the build context as well.
+          persist-credentials: false
+
+      # The Runner's package install runs on the target platform; Go
+      # itself cross-compiles on the build platform.
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+
+      - uses: docker/setup-buildx-action@37fe631027851001ddb9b187196cc803df7f5f0e # v4.3.0
+
+      - name: Log in to ghcr.io
+        if: inputs.push
+        uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4.6.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # A published tag is never pushed again: builds are not
+      # reproducible, so a second push would give the tag a new digest.
+      # Only a tag that is not found (or a package that does not exist
+      # yet, which ghcr answers as denied) counts as absent; any other
+      # failure is retried, then fails the job rather than risk replacing
+      # a tag. A tag that exists must name a build of this same commit (a
+      # re-run): one naming another commit, as a re-pushed version tag
+      # would, fails.
+      - name: Check whether the tag exists
+        id: existing
+        if: inputs.push
+        env:
+          COMMIT: ${{ github.sha }}
+        run: |
+          for attempt in 1 2 3; do
+            if out=$(docker buildx imagetools inspect "$IMAGE" --format '{{json .Image}}' 2>&1); then
+              revision=$(jq -r 'if has("linux/amd64") then .["linux/amd64"] else . end | .config.Labels["org.opencontainers.image.revision"] // empty' <<<"$out")
+              if [[ "$revision" != "$COMMIT" ]]; then
+                echo "::error::$IMAGE already exists and names a build of ${revision:-an unknown commit}, not $COMMIT; a published tag is never replaced."
+                exit 1
+              fi
+              echo "$IMAGE already exists for $COMMIT; not pushing it again."
+              echo "exists=true" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            if grep -qiE 'not found|denied|403 forbidden' <<<"$out"; then
+              echo "exists=false" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            echo "Reading $IMAGE failed (attempt $attempt): $out"
+            sleep $((attempt * 10))
+          done
+          echo "::error::could not tell whether $IMAGE exists; not pushing."
+          exit 1
+
+      - name: Build${{ inputs.push && ' and push' || '' }}
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: build/${{ matrix.image }}/Dockerfile
+          platforms: linux/amd64,linux/arm64
+          tags: ${{ env.IMAGE }}
+          labels: |
+            org.opencontainers.image.source=https://github.com/turnip-sh/turnip
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.version=${{ inputs.tag }}
+          cache-from: type=gha,scope=${{ matrix.image }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.image }}
+          push: ${{ inputs.push && steps.existing.outputs.exists != 'true' }}

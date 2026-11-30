@@ -4,7 +4,7 @@ import (
 	"context"
 	"time"
 
-	"github.com/ivanvc/turnip/internal/provisioning"
+	"github.com/turnip-sh/turnip/internal/provisioning"
 )
 
 // Plugin defines the unified interface for all IaC tools.

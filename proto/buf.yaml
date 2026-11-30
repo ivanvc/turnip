@@ -1,7 +1,7 @@
 version: v2
 modules:
   - path: .
-    name: buf.build/ivanvc/turnip
+    name: buf.build/turnip-sh/turnip
 lint:
   use:
     - STANDARD

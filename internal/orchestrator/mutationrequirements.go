@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/ivanvc/turnip/internal/github"
+	"github.com/turnip-sh/turnip/internal/github"
 )
 
 // mergeableRetries and mergeableRetryWait bound the wait for GitHub to

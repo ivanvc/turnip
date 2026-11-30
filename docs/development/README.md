@@ -5,7 +5,7 @@
 
 Notes for contributors. Build, test and lint commands, and the
 spec-driven workflow under `openspec/`, are in
-[`CLAUDE.md`](../../CLAUDE.md).
+[`AGENTS.md`](../../AGENTS.md).
 
 ## Architecture
 

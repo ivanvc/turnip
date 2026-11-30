@@ -12,5 +12,10 @@ operations to ephemeral Kubernetes Runner pods over gRPC, each running
 the matched tool. Locking keeps a plan and its later apply from drifting,
 and a consolidated PR comment and check run report the result.
 
+turnip lives at `github.com/turnip-sh/turnip` and publishes two images,
+`ghcr.io/turnip-sh/turnip/server` and `ghcr.io/turnip-sh/turnip/runner`,
+tagged by commit SHA and by release version (never `latest`); see
+[Pinning the images](docs/operating/deployment.md#pinning-the-images).
+
 See [`docs/README.md`](docs/README.md) for the full documentation, by
 audience (end user, operator, developer).

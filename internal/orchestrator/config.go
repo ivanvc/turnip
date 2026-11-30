@@ -9,8 +9,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/ivanvc/turnip/internal/config"
-	"github.com/ivanvc/turnip/internal/logging"
+	"github.com/turnip-sh/turnip/internal/config"
+	"github.com/turnip-sh/turnip/internal/logging"
 )
 
 // Config carries the Server's own startup configuration, read from

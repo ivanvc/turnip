@@ -13,8 +13,8 @@ import (
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/metadata"
 
-	pb "github.com/ivanvc/turnip/internal/grpc/turnip/v1"
-	"github.com/ivanvc/turnip/internal/rpc"
+	pb "github.com/turnip-sh/turnip/internal/grpc/turnip/v1"
+	"github.com/turnip-sh/turnip/internal/rpc"
 )
 
 // RunCredential answers one git credential request and returns the exit

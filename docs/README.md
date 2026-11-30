@@ -11,7 +11,8 @@ Start here, by what you're doing:
 - **Operator**: you deploy and configure the Server. Start with
   [Getting started](getting-started/operators.md).
 - **Developer**: you work on turnip itself. Start with
-  [Developing turnip](development/README.md).
+  [Developing turnip](development/README.md); how the images are built
+  and published is in [Building and publishing the images](development/images.md).
 
 ## End users
 

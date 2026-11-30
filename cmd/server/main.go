@@ -20,15 +20,15 @@ import (
 	"k8s.io/client-go/rest"
 	"k8s.io/client-go/tools/clientcmd"
 
-	"github.com/ivanvc/turnip/internal/github"
-	"github.com/ivanvc/turnip/internal/health"
-	"github.com/ivanvc/turnip/internal/jobs"
-	"github.com/ivanvc/turnip/internal/lock"
-	"github.com/ivanvc/turnip/internal/logging"
-	"github.com/ivanvc/turnip/internal/metrics"
-	"github.com/ivanvc/turnip/internal/orchestrator"
-	"github.com/ivanvc/turnip/internal/rpc"
-	"github.com/ivanvc/turnip/internal/runnerauth"
+	"github.com/turnip-sh/turnip/internal/github"
+	"github.com/turnip-sh/turnip/internal/health"
+	"github.com/turnip-sh/turnip/internal/jobs"
+	"github.com/turnip-sh/turnip/internal/lock"
+	"github.com/turnip-sh/turnip/internal/logging"
+	"github.com/turnip-sh/turnip/internal/metrics"
+	"github.com/turnip-sh/turnip/internal/orchestrator"
+	"github.com/turnip-sh/turnip/internal/rpc"
+	"github.com/turnip-sh/turnip/internal/runnerauth"
 )
 
 func main() {
