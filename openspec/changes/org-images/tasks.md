@@ -297,3 +297,17 @@ Not in the graph:
   the interceptor test 100 times on one and four CPUs), lint,
   workflows-check, proto freshness, manifests, docs links, and both
   images for both architectures.
+- 2026-12-01: The push of `8a37f66` failed CI on
+  `TestHA_PlanAndApplyAcrossInstancesMatchSingleInstance` (real Redis
+  only). The gRPC-driving fake Runner reported the moment its Job was
+  created, before the dispatcher recorded the Job's name, so a plan whose
+  result won that race read no image digest and its apply was refused;
+  the record update's compare-and-set made losing it likelier. It now
+  waits for the record to carry the Job's name, as the plain fake
+  already did and as a real Runner must. Waiting made a second race
+  visible (`TestIntegration_AutoPlanFlowEndToEnd`: the fake still
+  streaming when its test's cleanup closed the connection); the fake no
+  longer asserts once its test has ended. Verified on Go 1.27.4 with a
+  real Redis: the HA and integration tests 240 times on one and four
+  CPUs, and `go test -race ./...` three times with packages in parallel,
+  as CI runs it.

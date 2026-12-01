@@ -169,7 +169,7 @@ func wireGRPCJobCreator(t *testing.T, o *Orchestrator, logLine string, result *p
 	// The image id lets a plan record its digest, without which a later
 	// apply is refused (tool-images).
 	o.jobs = &grpcDrivingJobCreator{t: t, client: client, logLine: logLine, result: result,
-		imageID: "ghcr.io/helmfile/helmfile@" + testImageDigest}
+		imageID: "ghcr.io/helmfile/helmfile@" + testImageDigest, records: o.records}
 }
 
 func haPlanEvent(owner, repo string, prNumber int) *github.WebhookEvent {

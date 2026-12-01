@@ -37,6 +37,12 @@ type grpcDrivingJobCreator struct {
 	// imageID, when set, is what Status reports the tool's container ran,
 	// so a plan records a digest and a later apply is admitted.
 	imageID string
+	// records, when set, is the store whose record must carry the Job's
+	// name before this fake Runner reports, as a real Runner can only
+	// report once its Pod runs, long after the dispatcher recorded the
+	// name. Reporting first would leave a plan with no Job name to read
+	// its image digest from.
+	records *recordStore
 }
 
 func (g *grpcDrivingJobCreator) Create(ctx context.Context, job *batchv1.Job) (*batchv1.Job, error) {
@@ -44,30 +50,67 @@ func (g *grpcDrivingJobCreator) Create(ctx context.Context, job *batchv1.Job) (*
 	job.Name = "turnip-runner-" + operationID
 
 	go func() {
+		if g.records != nil && !g.awaitJobName(operationID) {
+			return
+		}
+		// A test may return while this fake Runner still streams; its
+		// cleanup then closes the connection, and the errors that follow
+		// are the test's teardown, not a failure of the flow it tested.
+		ended := g.t.Context().Done()
+		check := func(err error) bool {
+			select {
+			case <-ended:
+				return false
+			default:
+				return assert.NoError(g.t, err)
+			}
+		}
 		// The Operation id now reaches the Server as stream metadata, not
-		// as the Start message's field — see rpc's interceptor.
+		// as the Start message's field; see rpc's interceptor.
 		streamCtx := metadata.AppendToOutgoingContext(context.Background(),
 			rpc.AuthorizationKey, rpc.BearerPrefix+"test-token",
 			rpc.OperationIDKey, operationID,
 		)
 		stream, err := g.client.ExecuteOperation(streamCtx)
-		if !assert.NoError(g.t, err) {
+		if !check(err) {
 			return
 		}
-		assert.NoError(g.t, stream.Send(&pb.ExecuteOperationRequest{
-			Payload: &pb.ExecuteOperationRequest_Start{Start: &pb.OperationStart{OperationId: operationID}},
-		}))
-		assert.NoError(g.t, stream.Send(&pb.ExecuteOperationRequest{
-			Payload: &pb.ExecuteOperationRequest_Log{Log: &pb.LogLine{Level: "info", Message: g.logLine}},
-		}))
-		assert.NoError(g.t, stream.Send(&pb.ExecuteOperationRequest{
-			Payload: &pb.ExecuteOperationRequest_Result{Result: g.result},
-		}))
+		for _, req := range []*pb.ExecuteOperationRequest{
+			{Payload: &pb.ExecuteOperationRequest_Start{Start: &pb.OperationStart{OperationId: operationID}}},
+			{Payload: &pb.ExecuteOperationRequest_Log{Log: &pb.LogLine{Level: "info", Message: g.logLine}}},
+			{Payload: &pb.ExecuteOperationRequest_Result{Result: g.result}},
+		} {
+			if !check(stream.Send(req)) {
+				return
+			}
+		}
 		_, err = stream.CloseAndRecv()
-		assert.NoError(g.t, err)
+		check(err)
 	}()
 
 	return job, nil
+}
+
+// awaitJobName waits for operationID's record to carry its Job's name,
+// reporting false (and failing the test only while it still runs) when it
+// never does.
+func (g *grpcDrivingJobCreator) awaitJobName(operationID string) bool {
+	ended := g.t.Context().Done()
+	deadline := time.After(5 * time.Second)
+	for {
+		rec, err := g.records.get(context.Background(), operationID)
+		if err == nil && rec != nil && rec.JobName != "" {
+			return true
+		}
+		select {
+		case <-ended:
+			return false
+		case <-deadline:
+			assert.Fail(g.t, "the operation record never got its Job's name", "operation %s", operationID)
+			return false
+		case <-time.After(time.Millisecond):
+		}
+	}
 }
 
 func (g *grpcDrivingJobCreator) Status(ctx context.Context, jobName string) (*jobs.JobStatus, error) {
@@ -129,6 +172,7 @@ func TestIntegration_AutoPlanFlowEndToEnd(t *testing.T) {
 	o.jobs = &grpcDrivingJobCreator{
 		t:       t,
 		client:  grpcClient,
+		records: o.records,
 		logLine: "helmfile diff: no changes",
 		result:  &pb.OperationResult{Success: true, Output: "no changes", Changes: &pb.ChangeSummary{}},
 	}
@@ -183,6 +227,7 @@ func TestIntegration_CommentTriggeredApplyFlowEndToEnd(t *testing.T) {
 	o.jobs = &grpcDrivingJobCreator{
 		t:       t,
 		client:  grpcClient,
+		records: o.records,
 		logLine: "helmfile apply: release upgraded",
 		result:  &pb.OperationResult{Success: true, Output: "applied successfully", Changes: &pb.ChangeSummary{}},
 	}
