@@ -203,7 +203,9 @@ func TestPinnedFlow_PushDuringPlanThenApplyRunsAtThePlan(t *testing.T) {
 	require.Len(t, onB, 1)
 	assert.Equal(t, "queued", onB[0].Status)
 	assert.Equal(t, "diff running, re-plan once it finishes", onB[0].Title)
-	assert.Equal(t, ProjectEntry{Outcome: OutcomeNotPlanned, Operation: "diff", Running: "diff"}, f.entry(pinnedCommitB, "web"),
+	// The refusal records its Outcome after it creates the check.
+	want := ProjectEntry{Outcome: OutcomeNotPlanned, Operation: "diff", Running: "diff"}
+	assert.Eventually(t, func() bool { return f.entry(pinnedCommitB, "web") == want }, 5*time.Second, time.Millisecond,
 		"B's turnip record reads: not planned, diff running")
 
 	// The plan at A finishes.

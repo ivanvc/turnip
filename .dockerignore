@@ -1,0 +1,9 @@
+# The images' build stages read only the Go module and its sources, so
+# nothing else enters the build context or the layers the build cache
+# keeps: not the git directory (which holds the checkout's credentials in
+# CI), not local scratch files, not private notes.
+*
+!go.mod
+!go.sum
+!cmd
+!internal

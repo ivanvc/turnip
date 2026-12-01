@@ -275,3 +275,25 @@ Not in the graph:
   nothing, a release) are checked by actionlint and the release tag
   test until the first push to `main` after the merge. No intermittent
   failure was seen.
+- 2026-12-01: After the merge, CI failed on its first runs (Dependabot
+  pull requests), on Go 1.27.4, which the merge commit adopted in
+  `go.mod` and both Dockerfiles. Fixed: (1) the Runner Dockerfile's
+  build stage had lost its `AS builder` with the base image bump, so
+  `COPY --from=builder` pulled an image named `builder`. (2)
+  `test/images` read its own source once it was tracked; it skips
+  `test/images/`, whose cases spell out every refused name and tag. (3)
+  The lock read back a delete after a 0 reply, so two callers releasing
+  one Lock both reported the release (`TestApply_ConcurrentReleaseHasOneWinner`,
+  which runs only against CI's Redis); only a set is read back now. (4)
+  The fake Runner kept polling and reporting after its test returned, so
+  a test that did not wait for it (`TestHandleIssueComment_SequentialCommandsOrdered`)
+  panicked; it stops once the test's context ends. (5) The pinned-flow
+  test read the push's refused plan's Outcome before it was recorded; it
+  polls. (6) The rpc test helper returned a send's `io.EOF` instead of
+  the stream's refusal status (`TestInterceptor_RefusesMalformedCredentials`);
+  it reads the status as gRPC documents. `.tool-versions` follows to
+  `golang 1.27.4`. Verified with Go 1.27.4 and a real Redis: the whole
+  suite, the flaky tests repeated (the orchestrator package 10 times,
+  the interceptor test 100 times on one and four CPUs), lint,
+  workflows-check, proto freshness, manifests, docs links, and both
+  images for both architectures.

@@ -530,11 +530,16 @@ func (m *RedisLockManager) compareAndSet(ctx context.Context, projectKey, raw st
 	// A 0 or an error may still mean this write landed: the client retries
 	// a command whose reply was lost, and the retry then finds the value
 	// its own first run wrote. So the Lock is read once more, and holding
-	// exactly what this caller meant to write (or nothing, for a delete)
-	// counts as written. An admission's value names its own Operation, so
-	// no other writer leaves those bytes.
-	if landed, lerr := m.landed(ctx, projectKey, payload); lerr == nil && landed {
-		return true, nil
+	// exactly what this caller meant to write counts as written: the value
+	// names the Operation it admits or ends, so no other writer leaves
+	// those bytes. A delete is not read back this way, since a Lock another
+	// caller deleted looks the same as one this caller did; a lost reply to
+	// a delete reads as a race lost to a deletion, and the caller's re-read
+	// finds no Lock.
+	if payload != nil {
+		if landed, lerr := m.landed(ctx, projectKey, payload); lerr == nil && landed {
+			return true, nil
+		}
 	}
 	if err != nil {
 		return false, fmt.Errorf("lock: writing lock for %q: %w", projectKey, err)
@@ -542,15 +547,14 @@ func (m *RedisLockManager) compareAndSet(ctx context.Context, projectKey, raw st
 	return false, nil
 }
 
-// landed reports whether the Lock now holds payload, or is absent when
-// payload is nil.
+// landed reports whether the Lock now holds exactly payload.
 func (m *RedisLockManager) landed(ctx context.Context, projectKey string, payload []byte) (bool, error) {
 	current, err := m.client.Get(ctx, lockKey(projectKey)).Result()
 	if errors.Is(err, redis.Nil) {
-		return payload == nil, nil
+		return false, nil
 	}
 	if err != nil {
 		return false, err
 	}
-	return payload != nil && current == string(payload), nil
+	return current == string(payload), nil
 }

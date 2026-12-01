@@ -88,9 +88,12 @@ func openAndFinish(ctx context.Context, client pb.OperationServiceClient) error 
 	if err != nil {
 		return err
 	}
+	// A server that refuses the stream may close it before this send, which
+	// then fails with io.EOF; the refusal's status is what CloseAndRecv
+	// returns, as gRPC documents for a send that hits io.EOF.
 	if err := stream.Send(&pb.ExecuteOperationRequest{
 		Payload: &pb.ExecuteOperationRequest_Result{Result: &pb.OperationResult{Success: true}},
-	}); err != nil {
+	}); err != nil && !errors.Is(err, io.EOF) {
 		return err
 	}
 	_, err = stream.CloseAndRecv()

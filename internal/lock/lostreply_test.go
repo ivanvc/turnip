@@ -101,7 +101,10 @@ func TestLostReply_AnAppliedEventIsReported(t *testing.T) {
 	assert.Nil(t, s.Running)
 }
 
-func TestLostReply_AnUnlockIsReportedAsReleased(t *testing.T) {
+// A delete is not read back (two callers deleting one Lock would both
+// see it gone), so a lost reply to one reads as a race lost to a
+// deletion: the Lock is gone, and the caller is told nothing was there.
+func TestLostReply_AnUnlockStillDeletesTheLock(t *testing.T) {
 	ctx := context.Background()
 	m, mr := newTestManager(t)
 	a := admission("plan")
@@ -114,6 +117,6 @@ func TestLostReply_AnUnlockIsReportedAsReleased(t *testing.T) {
 	tr, running, err := m.Unlock(ctx, pkey, 1)
 	require.NoError(t, err)
 	assert.Nil(t, running)
-	assert.True(t, tr.Released)
+	assert.False(t, tr.Released, "the retry found the Lock already gone")
 	assert.False(t, mr.Exists(lockKey(pkey)))
 }

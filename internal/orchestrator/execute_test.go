@@ -572,17 +572,33 @@ func (f *fakeJobCreator) Create(ctx context.Context, job *batchv1.Job) (*batchv1
 	go func() {
 		defer f.reports.Done()
 		ctx := context.Background()
+		// A test may return while this fake Runner still waits or reports,
+		// and a test's helpers fail once it has returned; ended is closed
+		// then (testing.T's Context is cancelled before its cleanups run),
+		// so the fake stops rather than fail a test that already finished.
+		var ended <-chan struct{}
+		if c, ok := f.t.(interface{ Context() context.Context }); ok {
+			ended = c.Context().Done()
+		}
 		// assert, not require: this runs on a non-test goroutine, and
 		// require's FailNow/runtime.Goexit doesn't correctly fail the
 		// test from here (this repo's testifylint go-require convention).
-		ok := assert.Eventually(f.t, func() bool {
+		deadline := time.After(5 * time.Second)
+		for {
 			rec, err := f.orch.records.get(ctx, operationID)
-			return err == nil && rec != nil && rec.JobName != ""
-		}, 5*time.Second, time.Millisecond)
-		if !ok {
-			return
+			if err == nil && rec != nil && rec.JobName != "" {
+				break
+			}
+			select {
+			case <-ended:
+				return
+			case <-deadline:
+				assert.Fail(f.t, "the operation record never got its Job's name", "operation %s", operationID)
+				return
+			case <-time.After(time.Millisecond):
+			}
 		}
-		assert.NoError(f.t, f.orch.HandleResult(ctx, operationID, rpc.OperationResult{
+		err := f.orch.HandleResult(ctx, operationID, rpc.OperationResult{
 			Success: f.result.Success,
 			Output:  f.result.Output,
 			Changes: rpc.ChangeSummary{
@@ -590,7 +606,12 @@ func (f *fakeJobCreator) Create(ctx context.Context, job *batchv1.Job) (*batchv1
 				Change:  int32(f.result.Changes.Change),
 				Destroy: int32(f.result.Changes.Destroy),
 			},
-		}))
+		})
+		select {
+		case <-ended:
+		default:
+			assert.NoError(f.t, err)
+		}
 	}()
 	return job, nil
 }

@@ -273,8 +273,10 @@ Not in the graph:
   value its first run wrote) read as a lost race, so an admitted
   Operation was refused as running by itself, leaving a Lock naming an
   Operation with no check or Job; the lock now re-reads after a 0 or an
-  error and counts holding exactly what it wrote (or nothing, for a
-  delete) as written, and the orchestrator ends an Operation whose
+  error and counts holding exactly what it wrote as written (a delete is
+  not read back: two callers deleting one Lock would both see it gone,
+  which CI's real-Redis `TestApply_ConcurrentReleaseHasOneWinner`
+  caught on 2026-12-01), and the orchestrator ends an Operation whose
   admission failed with an error, best effort. (2) The record's updates
   after admission (`SetCheckRun`, `SetJobName`) read and overwrote, so
   they could resurrect a finalized record or drop a concurrent

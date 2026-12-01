@@ -53,6 +53,10 @@ func excluded(file string) bool {
 	case strings.HasPrefix(file, ".kiro/"):
 		// History in Kiro's format.
 		return true
+	case strings.HasPrefix(file, "test/images/"):
+		// This checker's own source, which spells out every former name and
+		// every tag it refuses as the cases it is tested against.
+		return true
 	}
 	return false
 }
