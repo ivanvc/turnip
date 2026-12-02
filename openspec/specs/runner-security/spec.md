@@ -10,8 +10,8 @@ Every Runner Pod SHALL carry two Runner identities, each a Kubernetes ServiceAcc
 
 | Runner identity | Container | Audience |
 |---|---|---|
-| clone identity | the clone init container | `turnip.ivan.vc/clone` |
-| report identity | the `runner` container, which runs the tool | `turnip.ivan.vc` |
+| clone identity | the clone init container | `turnip.sh/clone` |
+| report identity | the `runner` container, which runs the tool | `turnip.sh` |
 
 No other container SHALL mount either Runner identity. The Runner SHALL read the file afresh each time it opens a connection to the Server, so a rotation during an Operation does not interrupt it. The projection SHALL NOT modify any ServiceAccount object, so it holds whichever ServiceAccount the Pod runs as (see the `runner-access` capability). A Runner started without `TURNIP_TOKEN_FILE` SHALL exit naming it as a missing required variable.
 
@@ -27,8 +27,12 @@ No other container SHALL mount either Runner identity. The Runner SHALL read the
 - **WHEN** a Runner Job is built
 - **THEN** the `runner` container mounts only the report identity, and the clone identity is mounted only into the clone container
 
+#### Scenario: An identity with the former audience
+- **WHEN** a Runner presents a token whose audience is `turnip.ivan.vc`, as one created before an upgrade across this change does
+- **THEN** the review reports neither Runner identity's audience and the call is refused with `Unauthenticated`
+
 ### Requirement: Every RPC is authenticated and bound to one Operation
-The Server SHALL authenticate every Runner RPC, streaming and unary alike, before any handler acts on it. A caller SHALL present gRPC metadata with exactly one `authorization` value of the form `Bearer <token>`, carrying a Runner identity, and exactly one non-empty `turnip-operation-id` value. The Server SHALL validate the Runner identity with a Kubernetes `TokenReview` naming the audiences of both the clone identity and the report identity, SHALL require the review to report at least one of them and exactly one `authentication.kubernetes.io/pod-uid` extra, and SHALL admit the call only when that Pod uid equals the uid of the single Pod of the single Job labeled `turnip.ivan.vc/operation-id=<id>` in the Runner namespace (see the `server` capability). Pods SHALL be compared by uid, never by name. The Server SHALL record which Runner identity an admitted call presented. The result stream SHALL accept either Runner identity; a GitHub credential fetch SHALL require the clone identity. The Operation an admitted call writes to SHALL be the authenticated one; an Operation id inside the stream's start message SHALL be ignored, and a disagreeing one only logged as a warning. A Server with no authenticator configured SHALL refuse every call.
+The Server SHALL authenticate every Runner RPC, streaming and unary alike, before any handler acts on it. A caller SHALL present gRPC metadata with exactly one `authorization` value of the form `Bearer <token>`, carrying a Runner identity, and exactly one non-empty `turnip-operation-id` value. The Server SHALL validate the Runner identity with a Kubernetes `TokenReview` naming the audiences of both the clone identity and the report identity, SHALL require the review to report at least one of them and exactly one `authentication.kubernetes.io/pod-uid` extra, and SHALL admit the call only when that Pod uid equals the uid of the single Pod of the single Job labeled `turnip.sh/operation-id=<id>` in the Runner namespace (see the `server` capability). Pods SHALL be compared by uid, never by name. The Server SHALL record which Runner identity an admitted call presented. The result stream SHALL accept either Runner identity; a GitHub credential fetch SHALL require the clone identity. The Operation an admitted call writes to SHALL be the authenticated one; an Operation id inside the stream's start message SHALL be ignored, and a disagreeing one only logged as a warning. A Server with no authenticator configured SHALL refuse every call.
 
 Refusals SHALL use these gRPC codes:
 
@@ -102,7 +106,7 @@ The Server SHALL mint the clone credential as a GitHub App installation token at
 - **THEN** the Runner receives no credential and the clone fails rather than proceeding with an unscoped token
 
 ### Requirement: Plaintext Runner channel
-The Runner-to-Server gRPC channel, for both the operation stream and the GitHub credential fetch, SHALL be unencrypted. Authentication SHALL NOT depend on encryption: a captured Runner identity is limited to its own audience (`turnip.ivan.vc/clone` for the clone identity, `turnip.ivan.vc` for the report identity), expires within minutes, and is accepted for exactly one Operation. A captured report identity admits only writes to that Operation; a captured clone identity also admits fetching that Operation's GitHub credential until it expires. A captured GitHub credential is limited as stated under Clone credential scope. Plan and log output, the Runner identities and the GitHub credential SHALL be readable by anyone able to capture pod-to-pod traffic.
+The Runner-to-Server gRPC channel, for both the operation stream and the GitHub credential fetch, SHALL be unencrypted. Authentication SHALL NOT depend on encryption: a captured Runner identity is limited to its own audience (`turnip.sh/clone` for the clone identity, `turnip.sh` for the report identity), expires within minutes, and is accepted for exactly one Operation. A captured report identity admits only writes to that Operation; a captured clone identity also admits fetching that Operation's GitHub credential until it expires. A captured GitHub credential is limited as stated under Clone credential scope. Plan and log output, the Runner identities and the GitHub credential SHALL be readable by anyone able to capture pod-to-pod traffic.
 
 #### Scenario: Traffic capture
 - **WHEN** an attacker with network position on the cluster captures a Runner's stream

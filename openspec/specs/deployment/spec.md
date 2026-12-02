@@ -23,7 +23,7 @@ The Redis instance SHALL be reachable as a single endpoint, and MAY require TLS,
 - **THEN** its Redis operations fail with `MOVED` errors
 
 ### Requirement: Kustomize base
-`deploy/base` SHALL contain exactly: a Deployment `turnip-server` (1 replica, label `app.kubernetes.io/name: turnip-server`, ServiceAccount `turnip-server`, Kubernetes' Service environment variables turned off (`enableServiceLinks: false`), one container `server` running `ghcr.io/ivanvc/turnip-server:latest` with ports `http` 8080 and `grpc` 9090); a `ClusterIP` Service `turnip-server` exposing ports 8080 (`http`) and 9090 (`grpc`); and the ServiceAccount, Role, RoleBinding, ClusterRole and ClusterRoleBinding below. The base SHALL ship no ConfigMap and no Secret, and no placeholder value for any setting: a value only the operator can give has no default in the base, and every other default lives in the Server (see the `server` capability).
+`deploy/base` SHALL contain exactly: a Deployment `turnip-server` (1 replica, label `app.kubernetes.io/name: turnip-server`, ServiceAccount `turnip-server`, Kubernetes' Service environment variables turned off (`enableServiceLinks: false`), one container `server` running `ghcr.io/turnip-sh/turnip/server:pin-a-tag` with ports `http` 8080 and `grpc` 9090); a `ClusterIP` Service `turnip-server` exposing ports 8080 (`http`) and 9090 (`grpc`); and the ServiceAccount, Role, RoleBinding, ClusterRole and ClusterRoleBinding below. `pin-a-tag` SHALL be a placeholder that is never published, so the operator pins the Server image to a commit or version tag with Kustomize's image transformer (see the `published-images` capability); the release manifest pins it for them. The base SHALL ship no ConfigMap and no Secret, and no placeholder value for any setting: a value only the operator can give has no default in the base, and every other default lives in the Server (see the `server` capability).
 
 The operator SHALL configure the Server through two objects they create next to the base, by name, the same way: a ConfigMap `turnip-server-config` holding every setting they set, which the container loads whole into its environment; and a Secret `turnip-server-secrets` holding all of the Server's secret material. Under Kustomize they are a `configMapGenerator` and a `secretGenerator` in the operator's kustomization; under Helmfile, or any other tool, they are the operator's own resources. The container SHALL take `TURNIP_GITHUB_WEBHOOK_SECRET` and `TURNIP_GITHUB_PRIVATE_KEY` from the Secret's keys `webhook-secret` and `private-key`, and SHALL mount the whole Secret read-only at `/etc/turnip/secrets`, so a setting naming a file reads any further key from there (for the Redis password, key `redis-password` with `TURNIP_REDIS_PASSWORD_PATH=/etc/turnip/secrets/redis-password`). Where the base references each object, it SHALL state its name and what it must hold. Neither is optional: without either, the Server container is never created.
 
@@ -34,7 +34,7 @@ An operator SHALL be able to configure the Server without patching the Deploymen
 The base SHALL place every namespaced resource in `turnip-system`, which it SHALL NOT create, and SHALL bind its subjects to `turnip-server` there; the Server's Role is there too, so Runner Jobs run in that same namespace, and the base runs with one namespace and nothing else to create. turnip SHALL ship two Kustomize transformers for an operator's kustomization, each needing no value of its own: `deploy/transformers/namespaces`, which points the bindings' subjects at the namespace of the `turnip-server` ServiceAccount; and `deploy/transformers/runner-namespace`, which does the same and also copies the namespace of the Server's Role to its RoleBinding and to the Server's `TURNIP_RUNNER_NAMESPACE`. An operator SHALL choose the Server namespace with their kustomization's `namespace:` and the first transformer, and SHALL separate the Runner namespace by listing, under `transformers:`, a patch setting the Role's namespace, followed by the second transformer in place of the first; the Runner namespace is then stated once, as the namespace of the Server's Role. The operator creates every namespace they name. The base SHALL create no ServiceAccount or RBAC for the Runner (see the `runner-access` capability).
 
 #### Scenario: Remote base with operator values
-- **WHEN** an operator's `kustomization.yaml` references `github.com/ivanvc/turnip//deploy/base?ref=vX.Y.Z`, generates `turnip-server-config` with `TURNIP_REDIS_ADDR`, `TURNIP_GITHUB_APP_ID` and a pinned `TURNIP_RUNNER_IMAGE` with a `configMapGenerator`, generates `turnip-server-secrets` with a `secretGenerator`, and runs `kubectl apply -k .`
+- **WHEN** an operator's `kustomization.yaml` references `github.com/turnip-sh/turnip//deploy/base?ref=vX.Y.Z`, sets the image `ghcr.io/turnip-sh/turnip/server` to tag `vX.Y.Z` with Kustomize's image transformer, generates `turnip-server-config` with `TURNIP_REDIS_ADDR`, `TURNIP_GITHUB_APP_ID` and a pinned `TURNIP_RUNNER_IMAGE` with a `configMapGenerator`, generates `turnip-server-secrets` with a `secretGenerator`, and runs `kubectl apply -k .`
 - **THEN** the Server starts with every required setting present, reading both generated objects under their hashed names
 
 #### Scenario: Secret missing
@@ -78,7 +78,7 @@ The base SHALL place every namespaced resource in `turnip-system`, which it SHAL
 - **THEN** the Server starts, and `/etc/turnip/secrets` holds just those two files
 
 #### Scenario: Choosing the Server image
-- **WHEN** an operator's kustomization, or a Helmfile release's transformers, sets the image `ghcr.io/ivanvc/turnip-server` to another name and tag with Kustomize's image transformer
+- **WHEN** an operator's kustomization, or a Helmfile release's transformers, sets the image `ghcr.io/turnip-sh/turnip/server` to another name and tag with Kustomize's image transformer
 - **THEN** the Deployment runs that image, with no patch to the Deployment
 
 #### Scenario: A changed setting
@@ -100,6 +100,10 @@ The base SHALL place every namespaced resource in `turnip-system`, which it SHAL
 #### Scenario: The Runner namespace set in the ConfigMap
 - **WHEN** an operator sets `TURNIP_RUNNER_NAMESPACE` in `turnip-server-config`
 - **THEN** it has no effect: Runner Jobs are created in the namespace of the Server's Role
+
+#### Scenario: The base with its image left unpinned
+- **WHEN** an operator applies the base without setting the Server image's tag
+- **THEN** the Server's Pod cannot pull `ghcr.io/turnip-sh/turnip/server:pin-a-tag`, and the tag says what to set
 
 ### Requirement: Server RBAC
 The base SHALL grant the Server's ServiceAccount, which lives in the Server namespace, exactly: through a Role `turnip-server` in the Runner namespace, bound by a RoleBinding of the same name there to `turnip-server` in the Server namespace, `create`, `delete`, `get`, `list` and `watch` on `jobs` and `get` and `list` on `pods`; and through a ClusterRole `turnip-server-token-review` bound by a ClusterRoleBinding of the same name to `turnip-server` in the Server namespace, `create` on `tokenreviews`. The ClusterRole SHALL be turnip's only cluster-scoped grant, and turnip SHALL NOT bind `system:auth-delegator` or request `subjectaccessreviews`. Runner Jobs SHALL be created in the Runner namespace (see the `server` capability), which therefore has to be the namespace holding this Role: the Server namespace by default, and once the operator separates the Runner namespace, the Server SHALL hold no grant in its own namespace.
@@ -128,10 +132,10 @@ The Deployment SHALL use `GET /readyz` on port `http` as its readiness probe and
 - **THEN** all three replicas serve webhooks and Runner streams against the same Redis
 
 ### Requirement: Overlays and release manifest
-`deploy/overlays/release` SHALL be the base with the Server image tag set to the release tag; each GitHub Release SHALL attach it rendered as a single file, `turnip-install.yaml`, which, like the base, holds no ConfigMap and no Secret, uses the base's single namespace, `turnip-system`, and therefore needs the operator to create that namespace before applying it and to create `turnip-server-config` (with `TURNIP_REDIS_ADDR`, `TURNIP_GITHUB_APP_ID` and `TURNIP_RUNNER_IMAGE`, the Runner image of the same release) and `turnip-server-secrets` there. `deploy/overlays/kind` SHALL be a local-testing example only: one replica, the Server image tagged `dev`, a generated `turnip-server-config` with `TURNIP_REDIS_ADDR=redis:6379`, the placeholder `TURNIP_GITHUB_APP_ID=0` and the Runner image tagged `dev`, and the Runner namespace separated as `turnip-runners` through a patch of the Role's namespace and `deploy/transformers/runner-namespace`, so local testing exercises the separated layout; it expects a pre-existing `redis` Service and `turnip-server-secrets` Secret. `deploy/components/grafana-dashboard` SHALL be an opt-in Kustomize component adding a ConfigMap `turnip-grafana-dashboard` labeled `grafana_dashboard: "1"` (the dashboard's content is owned by the `observability` capability); neither the base nor `turnip-install.yaml` SHALL include it.
+`deploy/overlays/release` SHALL be the base with the Server image's tag a placeholder, which the release replaces with its version tag when it renders the overlay; each GitHub Release SHALL attach it rendered as a single file, `turnip-install.yaml`, which, like the base, holds no ConfigMap and no Secret, uses the base's single namespace, `turnip-system`, and therefore needs the operator to create that namespace before applying it and to create `turnip-server-config` (with `TURNIP_REDIS_ADDR`, `TURNIP_GITHUB_APP_ID` and `TURNIP_RUNNER_IMAGE`, the Runner image of the same release) and `turnip-server-secrets` there. `deploy/overlays/kind` SHALL be a local-testing example only: one replica, the Server image `ghcr.io/turnip-sh/turnip/server` tagged `dev`, a generated `turnip-server-config` with `TURNIP_REDIS_ADDR=redis:6379`, the placeholder `TURNIP_GITHUB_APP_ID=0` and the Runner image `ghcr.io/turnip-sh/turnip/runner` tagged `dev` (both built and loaded into kind locally, never published), and the Runner namespace separated as `turnip-runners` through a patch of the Role's namespace and `deploy/transformers/runner-namespace`, so local testing exercises the separated layout; it expects a pre-existing `redis` Service and `turnip-server-secrets` Secret. `deploy/components/grafana-dashboard` SHALL be an opt-in Kustomize component adding a ConfigMap `turnip-grafana-dashboard` labeled `grafana_dashboard: "1"` (the dashboard's content is owned by the `observability` capability); neither the base nor `turnip-install.yaml` SHALL include it.
 
 #### Scenario: Quick install
-- **WHEN** an operator creates `turnip-system`, applies `turnip-install.yaml` from release `vX.Y.Z`, and creates `turnip-server-config` (with `TURNIP_RUNNER_IMAGE=ghcr.io/ivanvc/turnip-runner:vX.Y.Z`) and `turnip-server-secrets`
+- **WHEN** an operator creates `turnip-system`, applies `turnip-install.yaml` from release `vX.Y.Z`, and creates `turnip-server-config` (with `TURNIP_RUNNER_IMAGE=ghcr.io/turnip-sh/turnip/runner:vX.Y.Z`) and `turnip-server-secrets`
 - **THEN** the Server starts once both exist, and the Server and the Runner image both run tag `vX.Y.Z`
 
 #### Scenario: Dashboard opt-in
@@ -139,12 +143,12 @@ The Deployment SHALL use `GET /readyz` on port `http` as its readiness probe and
 - **THEN** a ConfigMap labeled `grafana_dashboard: "1"` holding the turnip dashboard appears for Grafana to discover
 
 ### Requirement: Images
-Each release SHALL publish `ghcr.io/ivanvc/turnip-server` and `ghcr.io/ivanvc/turnip-runner` for `linux/amd64`, tagged with the release tag and `latest`. The Server image SHALL be a distroless static image running as a non-root user with the Server as its entrypoint. The Runner image SHALL be Alpine-based with `git` and CA certificates, holding a statically linked Runner binary at `/runner`, so that binary can be copied into and run inside a vendor tool image (see the `runner-job` capability).
+turnip's images, `ghcr.io/turnip-sh/turnip/server` and `ghcr.io/turnip-sh/turnip/runner`, SHALL be published as the `published-images` capability states. The Server image SHALL be a distroless static image running as a non-root user with the Server as its entrypoint. The Runner image SHALL be Alpine-based with `git` and CA certificates, holding a statically linked Runner binary at `/runner`, so that binary can be copied into and run inside a vendor tool image (see the `runner-job` capability).
 
 #### Scenario: Pinning the Runner image
 - **WHEN** an operator installs release `vX.Y.Z`
-- **THEN** `ghcr.io/ivanvc/turnip-runner:vX.Y.Z` exists for `TURNIP_RUNNER_IMAGE` to name
+- **THEN** `ghcr.io/turnip-sh/turnip/runner:vX.Y.Z` exists for `TURNIP_RUNNER_IMAGE` to name
 
 #### Scenario: Non-amd64 node
 - **WHEN** a cluster's nodes are `arm64` only
-- **THEN** no published turnip image runs on them
+- **THEN** both published turnip images run on them
