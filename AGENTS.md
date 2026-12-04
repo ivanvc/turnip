@@ -28,6 +28,8 @@ make docs-check # lychee: every relative link and #anchor in tracked Markdown re
 make lint       # golangci-lint run ./... (pinned binary, downloaded to bin/)
 make manifests-check # kubeconform over the rendered kind overlay (needs kubectl)
 make workflows-check # actionlint over .github/workflows
+make openspec-check  # open changes: archived when done, on the roadmap, ordered when overlapping, validated, archived on a scratch copy (needs npx, jq)
+make spec-diff [CHANGE=<name>] # what each open change does to the specs, word by word
 make fmt        # gofmt -w .
 make proto-gen  # cd proto && buf generate
 make clean      # rm -rf bin/
@@ -60,7 +62,8 @@ asdf-installed v1 cannot parse this repository's `.golangci.yml`
 (`version: "2"`), and any other version may disagree with CI's.
 
 CI (on every push/PR to `main`) runs, in order: `go build ./...`,
-`make docs-check`, `go test -race ./...`, golangci-lint, `make
+`make docs-check`, `make openspec-check`, the spec diff (written to the
+run's summary), `go test -race ./...`, golangci-lint, `make
 workflows-check`, a proto-freshness check (`buf generate` + `git diff
 --exit-code`), then `make manifests-check`.
 Regenerate proto output if you touch `proto/`, and leave committing it to
@@ -226,13 +229,34 @@ rules are in `openspec/config.yaml`):
   checkbox-tracked plan, with verification checkpoints, ending in a
   `## Task Dependency Graph` JSON of waves; it is also the audit trail for
   deviations found while implementing. `openspec validate <name> --strict`
-  checks a change. A reported bug becomes a `fix-*` change.
+  checks a change. A reported bug becomes a `fix-*` change. A change with
+  no spec-level behavior (tooling, process) sets `skip_specs: true` in its
+  `.openspec.yaml`.
+- A proposal that changes anything turnip renders (a check, a comment, a
+  reply) has a **"What you'll see"** section: the reader's before and
+  after, concretely (the checks list, the comment row), so a review sees
+  the effect, not just the rule.
+- Review spec deltas with `make spec-diff`, not by reading the MODIFIED
+  blocks: it shows each requirement's change word by word against the
+  text it replaces (the main spec, or the open change it builds on), and
+  CI writes it to every run's summary.
 - `openspec archive <name>` applies a change's deltas to `openspec/specs/`
-  and moves it to `openspec/changes/archive/<date>-<name>/`. The archive
-  also holds the pre-OpenSpec slices and the original platform spec and
-  roadmap, in Kiro's format.
+  and moves it to `openspec/changes/archive/<date>-<name>/`. A change is
+  archived in the pull request that finishes it, as its last task, so the
+  main specs always describe `main`; verifying it in the pilot afterward
+  is a roadmap note, not a reason to wait. `make openspec-check` fails on
+  a change whose tasks are all checked but which is not archived. The
+  archive also holds the pre-OpenSpec slices and the original platform
+  spec and roadmap, in Kiro's format.
 - `openspec/roadmap.md` orders the open work: open changes, planned slices
   without a change yet, and the backlog. A new change is added to it.
+  Of two open changes that touch one requirement, the later one names the
+  earlier in its "Depends on" column, and its delta is written on the
+  earlier one's text: `make openspec-check` fails otherwise (or on an
+  open change missing from the roadmap), and archives the open changes in
+  that order on a scratch copy. OpenSpec has no order between changes of
+  its own; `tools/openspec.sh` reads it from this column and leaves the
+  rest to the OpenSpec CLI.
 - `design.md` documents architecture for a human to review *before* code
   exists: not a pseudocode draft of the implementation. Favor Mermaid
   diagrams (sequence/state/flowchart) for control flow and multi-actor

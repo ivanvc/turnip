@@ -32,6 +32,25 @@ jobs:
       - name: Docs links
         run: make docs-check
 
+      # A change whose tasks are all checked must be archived in the pull
+      # request that finished it, and of two open changes touching one
+      # requirement, one must name the other in the roadmap's "Depends
+      # on"; every open change with specs is validated and archived, in
+      # order, on a scratch copy.
+      - name: OpenSpec
+        run: make openspec-check
+
+      # What each open change does to the specs, word by word, on the
+      # run's summary page, so a reviewer reads the change rather than the
+      # whole requirement it repeats.
+      - name: Spec diff
+        run: |
+          {
+            echo "# Spec changes"
+            echo
+            tools/openspec.sh diff --markdown
+          } >> "$GITHUB_STEP_SUMMARY"
+
       - name: Test
         env:
           TURNIP_TEST_REDIS_ADDR: localhost:6379

@@ -34,8 +34,15 @@ one at a time, each reviewed before the next:
 3. `design.md`: the decisions, and the alternatives rejected.
 4. `tasks.md`: the checkbox plan, with verification checkpoints.
 
-Then the tasks are implemented, and the change is archived, which applies
-its deltas to `openspec/specs/`. A reported bug becomes a `fix-*` change.
+To review spec deltas, run `make spec-diff CHANGE=<name>`: it shows what
+each requirement gains and loses, word by word, rather than the whole
+requirement a delta repeats. CI puts the same view on every run's
+summary page.
+
+Then the tasks are implemented, and the pull request that finishes them
+archives the change, which applies its deltas to `openspec/specs/`; CI
+fails a pull request that leaves a finished change unarchived. A reported
+bug becomes a `fix-*` change.
 [`openspec/roadmap.md`](openspec/roadmap.md) orders the open work; check
 it before starting, and add a new change to it.
 

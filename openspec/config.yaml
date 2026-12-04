@@ -24,6 +24,7 @@ rules:
   proposal:
     - State what is explicitly out of scope, naming where it is deferred
     - Cite the capabilities the change modifies or adds
+    - When the change alters anything turnip renders (a check, a comment, a reply), include a "What you'll see" section showing the reader's before and after concretely
   specs:
     - Requirements use SHALL and describe externally observable behavior, never implementation structure
     - Every requirement has at least one WHEN/THEN scenario
@@ -39,3 +40,4 @@ rules:
     - End with a "## Task Dependency Graph" section holding a JSON block of zero-based waves, e.g. {"waves":[{"id":0,"tasks":["1.1","1.2"]}]}; tasks in one wave touch disjoint files
     - List repository-owner steps (git, GitHub settings) separately; they are not in the graph
     - Record intermittent test failures with full output rather than rerunning them away
+    - The last task archives the change (openspec archive <name>) in the same pull request as the work, so the main specs describe main

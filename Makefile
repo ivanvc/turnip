@@ -1,4 +1,4 @@
-.PHONY: build docker-build docker-push test docs-check test-load test-kind lint manifests-check workflows-check fmt proto-gen clean
+.PHONY: build docker-build docker-push test docs-check test-load test-kind lint manifests-check workflows-check openspec-check spec-diff fmt proto-gen clean
 
 BIN_DIR := bin
 SERVER_BIN := $(BIN_DIR)/server
@@ -39,6 +39,23 @@ docker-push:
 	done
 	docker buildx build --platform linux/amd64,linux/arm64 --push -f build/server/Dockerfile -t $(IMAGE_REPO)/server:$(TAG) .
 	docker buildx build --platform linux/amd64,linux/arm64 --push -f build/runner/Dockerfile -t $(IMAGE_REPO)/runner:$(TAG) .
+
+# openspec-check validates every open change that has specs, then fails on
+# a change whose tasks are all checked but which is not archived (a change
+# is archived in the pull request that finishes it), on an open change
+# missing from the roadmap, and on two open changes that touch one
+# requirement unless one names the other in the roadmap's "Depends on"
+# column. It then archives them all, in that order, on a scratch copy.
+# Needs npx (for the OpenSpec CLI) and jq.
+openspec-check:
+	tools/openspec.sh check
+
+# spec-diff archives the open changes in order on a scratch copy and
+# prints, word by word, what each one did to the specs: against the main
+# specs, or the open changes it builds on. CHANGE=<name> limits it to one
+# change. CI writes it to the run's job summary.
+spec-diff:
+	tools/openspec.sh diff $(CHANGE)
 
 test: docs-check
 	go test -race ./...
