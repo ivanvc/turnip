@@ -83,7 +83,7 @@ credentials need a certificate, since nothing turns encryption off.
 
 ## Dependencies
 
-- **Overlaps `split-server-runner-namespaces`**, which also changes the `deployment` capability;
-  best done after it: each Runner Job is given the certificate authority, which is simpler to design once the Runner's namespace is settled.
-- **Overlaps `org-images`**, which rewrites every file; see its
-  Dependencies.
+- **Builds on the archived `split-server-runner-namespaces` and
+  `org-images`**: the Runner's namespace is settled, and its
+  `runner-security` deltas ("Plaintext Runner channel" among them) are
+  written on the text `org-images` left, with the `turnip.sh` audiences.

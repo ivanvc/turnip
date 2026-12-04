@@ -2,7 +2,8 @@
 
 ## Why
 
-Once `org-images` publishes turnip's images, operators pull the Server
+Now that `org-images` (archived 2026-12-01) publishes turnip's images,
+operators pull the Server
 and Runner images from GHCR and run them with real authority: the
 Server holds the GitHub App's key, and every Runner holds whatever
 cloud credentials its Projects need to change infrastructure. Nothing
@@ -50,21 +51,20 @@ operator checks both with the same tools from one page.
 ### New Capabilities
 
 ### Modified Capabilities
-- `published-images` (introduced by `org-images`): every published
+- `published-images` (introduced by the archived `org-images`): every published
   image is signed with the workflow's identity and carries a signed
   SBOM per architecture
 
 ## Impact
 
 `.github/workflows/` (the publish and release jobs gain the signing and
-SBOM steps and the OIDC token permission they need; with `org-images`,
-that is `images.yml`, which `ci.yml` and `release.yml` call),
+SBOM steps and the OIDC token permission they need: `images.yml`,
+which `ci.yml` and `release.yml` call),
 a page or section in `docs/operating/` on verifying images, and
 `SECURITY.md`. No Go code changes.
 
 ## Dependencies
 
-- **Depends on `org-images`.** It publishes the images and creates the
-  `published-images` capability; and the signing identity names the
-  repository, so signing before the transfer to `turnip-sh` would bake
-  in the old name. Archived after it.
+- **Builds on the archived `org-images`** (2026-12-01), which publishes
+  the images, created the `published-images` capability, and moved the
+  repository to `turnip-sh`, the name the signing identity carries.
