@@ -62,11 +62,13 @@ Run the linter as `make lint`, never a `golangci-lint` on `PATH`: an
 asdf-installed v1 cannot parse this repository's `.golangci.yml`
 (`version: "2"`), and any other version may disagree with CI's.
 
-CI (on every push/PR to `main`) runs, in order: `go build ./...`,
-`make docs-check`, `make openspec-check`, the spec diff (written to the
-run's summary), `go test -race ./...`, golangci-lint, `make
-workflows-check`, a proto-freshness check (`buf generate` + `git diff
---exit-code`), then `make manifests-check`.
+CI (on every push/PR to `main`) runs four jobs side by side
+(`.github/workflows/checks.yml`): **test** (`go test -race ./...`,
+against a Redis service), **build** (`go build ./...` and a
+proto-freshness check, `buf generate` + `git diff --exit-code`),
+**lint** (golangci-lint, `make workflows-check`, `make
+manifests-check`) and **specs** (`make docs-check`, `make
+openspec-check`, and the spec diff, written to the run's summary).
 Regenerate proto output if you touch `proto/`, and leave committing it to
 a person (see below). A push to `main` also publishes the Server and
 Runner images to `ghcr.io/turnip-sh/turnip/server` and `/runner`, after

@@ -1,7 +1,8 @@
 name: Checks
 
 # Called by ci.yml and release.yml: everything a commit must pass before
-# its images are published.
+# its images are published. The jobs run side by side; a caller that
+# needs this workflow waits for all of them.
 on:
   workflow_call:
 
@@ -9,7 +10,12 @@ permissions:
   contents: read
 
 jobs:
-  checks:
+  # The slowest check, so the others run beside it. The only job that
+  # saves its Go cache: jobs sharing one cache key race to save it, and
+  # this job's race-instrumented build is the one worth keeping. setup-go
+  # reads go.mod's toolchain line (v6 and later), so the toolchain it
+  # installs is the one Go uses, and the cache restores cleanly.
+  test:
     runs-on: ubuntu-latest
     services:
       redis:
@@ -19,9 +25,24 @@ jobs:
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
 
-      - uses: actions/setup-go@d35c59abb061a4a6fb18e82ac0862c26744d6ab5 # v5.5.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
+
+      - name: Test
+        env:
+          TURNIP_TEST_REDIS_ADDR: localhost:6379
+        run: go test -race ./...
+
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
 
       # The version .tool-versions pins; without one, the action installs
       # its own default. It looks the release up through GitHub's API,
@@ -35,6 +56,44 @@ jobs:
 
       - name: Build
         run: go build ./...
+
+      - name: Proto freshness
+        run: |
+          cd proto && buf generate
+          git diff --exit-code
+
+  # Static checks: the Go code, the workflows and the Kustomize manifests.
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+
+      - name: Lint
+        run: make lint
+
+      - name: Workflows
+        run: make workflows-check
+
+      - name: Install kubectl
+        uses: azure/setup-kubectl@829323503d1be3d00ca8346e5391ca0b07a9ab0d # v5.1.0
+        with:
+          # Keep equal to kubectl in .tool-versions.
+          version: v1.37.1
+
+      - name: Validate Kustomize manifests
+        run: make manifests-check
+
+  # The documentation and the specs. Needs no Go: lychee is a release
+  # binary, and the OpenSpec CLI runs on the runner's Node, with jq.
+  specs:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
 
       - name: Docs links
         run: make docs-check
@@ -57,28 +116,3 @@ jobs:
             echo
             tools/openspec.sh diff --markdown
           } >> "$GITHUB_STEP_SUMMARY"
-
-      - name: Test
-        env:
-          TURNIP_TEST_REDIS_ADDR: localhost:6379
-        run: go test -race ./...
-
-      - name: Lint
-        run: make lint
-
-      - name: Workflows
-        run: make workflows-check
-
-      - name: Proto freshness
-        run: |
-          cd proto && buf generate
-          git diff --exit-code
-
-      - name: Install kubectl
-        uses: azure/setup-kubectl@829323503d1be3d00ca8346e5391ca0b07a9ab0d # v5.1.0
-        with:
-          # Keep equal to kubectl in .tool-versions.
-          version: v1.37.1
-
-      - name: Validate Kustomize manifests
-        run: make manifests-check
