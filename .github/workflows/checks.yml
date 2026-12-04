@@ -23,8 +23,15 @@ jobs:
         with:
           go-version-file: go.mod
 
+      # The version .tool-versions pins; without one, the action installs
+      # its own default. It looks the release up through GitHub's API,
+      # which refuses unauthenticated requests once a shared runner's
+      # hourly limit is spent, so it gets the job's token.
       - name: Install buf
         uses: bufbuild/buf-setup-action@a47c93e0b1648d5651a065437926377d060baa99 # v1.50.0
+        with:
+          version: 1.72.0
+          github_token: ${{ github.token }}
 
       - name: Build
         run: go build ./...

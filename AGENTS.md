@@ -44,8 +44,9 @@ go test ./internal/config/... -coverprofile=/tmp/cover.out && go tool cover -fun
 ```
 
 Go toolchain, `buf` and `kubectl` versions are pinned in `.tool-versions`
-(asdf). CI installs the same `kubectl` (`.github/workflows/checks.yml`
-and `release.yml` name its version); change all three together.
+(asdf). CI installs the same `buf` and `kubectl`
+(`.github/workflows/checks.yml` names both versions, and `release.yml`
+kubectl's too); change them together.
 The other development tools need no installing:
 
 - **golangci-lint** and **lychee** run from their release binaries, which
