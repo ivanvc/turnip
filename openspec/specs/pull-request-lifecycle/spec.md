@@ -43,9 +43,7 @@ The webhook SHALL be answered before the plans finish.
 - **THEN** nothing runs and the `turnip` check is reported as skipped
 
 ### Requirement: A push re-plans and supersedes matched plans
-A `synchronize` event SHALL run the automatic plan against the new head commit. Each matched Project's plan dispatch SHALL supersede that Project's stored plan (see the `locking` capability), and the `turnip` check SHALL start afresh on the new commit (see the `merge-check` capability). Projects the push does not match SHALL NOT be planned.
-
-Known issue: a push invalidates only the plans of Projects the automatic plan matched; Projects planned by name or `*` outside `whenModified`, and all Projects on a draft, keep `plan_ready` across a push, and a mutating command then runs on the new head with the earlier commit's plan. Fix proposed in change `fix-concurrent-operations`, which runs it at the plan's commit instead.
+A `synchronize` event SHALL run the automatic plan against the new head commit. Each matched Project's plan dispatch SHALL supersede that Project's stored plan (see the `locking` capability), and the `turnip` check SHALL start afresh on the new commit (see the `merge-check` capability). Projects the push does not match SHALL NOT be planned, and their stored plans SHALL stay appliable at the commit they were made at (see the `locking` capability).
 
 #### Scenario: A push touches a planned Project
 - **WHEN** `web` holds a `plan_ready` Lock and a push changes a file `web` matches
@@ -53,12 +51,10 @@ Known issue: a push invalidates only the plans of Projects the automatic plan ma
 
 #### Scenario: A push leaves an unmatched Project's plan in place
 - **WHEN** `api` was planned with `/turnip diff api` and a later push changes no file `api` matches
-- **THEN** `api`'s Lock stays `plan_ready` and `/turnip apply api` replays the earlier commit's plan
+- **THEN** `api`'s Lock stays `plan_ready`, and `/turnip apply api` runs the earlier commit's plan at that commit
 
 ### Requirement: Drafts are not planned automatically
 For `opened`, `synchronize` and `reopened` on a draft pull request, the Server SHALL do nothing: no configuration fetch, no Lock, no Runner Job, no check, no comment. `ready_for_review` SHALL plan the pull request exactly as though it had just been opened. Comment triggers SHALL work on a draft as on any other pull request, and close handling SHALL run for a draft. This SHALL NOT be configurable.
-
-Known issue: a push to a draft does not invalidate any plan the draft holds, since no automatic plan is dispatched, so a mutating command runs on the new head with the earlier commit's plan. Fix proposed in change `fix-concurrent-operations`, which runs it at the plan's commit instead.
 
 #### Scenario: A draft is opened
 - **WHEN** a draft pull request is opened
@@ -74,7 +70,7 @@ Known issue: a push to a draft does not invalidate any plan the draft holds, sin
 
 #### Scenario: A draft holding a plan is pushed to
 - **WHEN** a draft whose `web` Lock is `plan_ready` receives a push
-- **THEN** the Lock stays `plan_ready`
+- **THEN** the Lock stays `plan_ready`, and an apply runs that plan at the commit it was made at
 
 ### Requirement: Pull requests from another repository are refused
 The Server SHALL refuse to act on a pull request whose head repository differs from the base repository by owner or name, or reports no head repository at all (for example, a deleted fork). The refusal SHALL hold on both paths: for an acting `pull_request` event, before the configuration is fetched; for a comment trigger, before the configuration is fetched and regardless of the commenter's permission. A refused pull request SHALL get no comment, no check, no Lock and no Runner Job; the refusal SHALL be logged as a warning, `refusing operation on a pull request from another repository`, with `owner`, `repo`, `pr_number`, `head_owner`, `head_repo` and `actor` (the pull request's author on the automatic path, the commenter on the comment path), and the webhook SHALL be answered as a handled refusal (see the `server` capability). Close handling SHALL still run for such a pull request. This SHALL NOT be configurable.
@@ -141,7 +137,7 @@ On the automatic path the Server SHALL apply, in order: the event's action, the 
 - **THEN** a plan for `web` is dispatched
 
 ### Requirement: Closing cleans up
-On `closed`, for drafts and forks as for any pull request, the Server SHALL release the pull request's Locks and post the list of released Projects (see the `locking` capability for which Locks and the comment's wording), and SHALL delete the pull request's record of plan comments to minimize (see the `pr-comment` capability). The record SHALL be deleted even when the configuration cannot be read. Closing SHALL NOT change the `turnip` check.
+On `closed`, for drafts and forks as for any pull request, the Server SHALL release the pull request's Locks, each with an Operation running under it once that Operation is finalized, and post the list of released Projects (see the `locking` capability for which Locks and the comment's wording), and SHALL delete the pull request's record of plan comments to minimize (see the `pr-comment` capability). The record SHALL be deleted even when the configuration cannot be read. Closing SHALL NOT change the `turnip` check.
 
 Known issue: close finds the Locks to release from the head commit's configuration, so renamed or removed Projects keep their Locks and an unreadable configuration releases nothing (only logged). Fix proposed in change `fix-lock-release-on-close`.
 
@@ -156,3 +152,7 @@ Known issue: close finds the Locks to release from the head commit's configurati
 #### Scenario: Close with an unreadable configuration
 - **WHEN** a pull request is closed and its configuration cannot be fetched
 - **THEN** no Lock is released, the failure is logged, and the plan-comment record is still deleted
+
+#### Scenario: Closed while an Operation runs
+- **WHEN** a pull request is closed while its apply for `web` is running
+- **THEN** `web`'s Lock is released once the apply is finalized, and the close comment says so

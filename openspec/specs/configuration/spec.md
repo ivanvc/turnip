@@ -6,7 +6,7 @@ Defines how turnip finds, reads and validates a repository's `turnip.yaml`, and 
 ## Requirements
 
 ### Requirement: Configuration file discovery
-turnip SHALL read a repository's configuration from the pull request's head commit, trying `.turnip/config.yaml` first and then `turnip.yaml` at the repository root, and SHALL use the first that exists without merging the two. Only these two paths SHALL be read: no `.yml` spelling and no other directory.
+turnip SHALL read a repository's configuration from the pull request's head commit, trying `.turnip/config.yaml` first and then `turnip.yaml` at the repository root, and SHALL use the first that exists without merging the two. Only these two paths SHALL be read: no `.yml` spelling and no other directory. A mutating command SHALL use its Project as configured at the commit its plan ran at (see the `locking` capability): every setting it runs with, and every check turnip makes on those settings before it runs, SHALL come from that commit's configuration. Which Projects a command selects SHALL still be decided at the head commit.
 
 #### Scenario: Dedicated directory takes precedence
 - **WHEN** a pull request's head commit contains both `.turnip/config.yaml` and `turnip.yaml`
@@ -24,6 +24,10 @@ turnip SHALL read a repository's configuration from the pull request's head comm
 #### Scenario: Read at the head commit
 - **WHEN** a pull request's head branch changes the configuration
 - **THEN** turnip SHALL act on the configuration as written at that head commit, not on the base branch's
+
+#### Scenario: A setting changed after the plan
+- **WHEN** Helmfile Project `web` was planned at commit A with `with.environment: staging`, the head commit B changes it to `production`, and `/turnip apply web` is commented
+- **THEN** the apply runs with `--environment staging`, as configured at commit A
 
 ### Requirement: Replies for a missing, invalid or unreadable configuration
 When the configuration cannot be used, turnip SHALL run no Operation for the event. On the automatic path (a pull request opened, pushed to, reopened or marked ready) a missing configuration SHALL be silent, while an invalid one or a failed fetch SHALL post a pull request comment and mark the commit's configuration invalid for the `turnip` check (see the `merge-check` capability). On the comment path all three SHALL post a reply comment, once per comment. The comment path SHALL read the configuration only for commands other than `unlock`, which never reads it (see the `commands` capability): a comment whose commands are all `unlock` SHALL NOT fetch the configuration and SHALL get none of these replies, and in a comment that also holds other commands, the reply SHALL answer those other commands while each `unlock` still runs. The replies SHALL read:

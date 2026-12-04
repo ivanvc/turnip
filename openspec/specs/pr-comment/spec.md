@@ -65,7 +65,9 @@ Each Project result SHALL be one collapsible `<details>` section whose `<summary
 - **THEN** the section's fence uses four backticks, so the output renders verbatim inside it
 
 ### Requirement: Section trailer and next steps
-After the fenced output, the final piece of a Project's section SHALL carry, in order: a blocked note when another pull request's Lock refused the plan (`Locked by [#N](url).`, or `Locked by pull request #N.` when no URL is known); the lock note explaining why this Project's Lock moved, when it moved (wording and transitions are the `locking` capability's); and a list of commands for that Project alone. The list SHALL offer `- Apply just this project: `/turnip <apply-op> <name>`` only for a successful plan while this pull request still holds the Project's Lock, whatever the plan's counts and whether they were reported, and never for the result of a mutating operation; `- Re-plan it: `/turnip <plan-op> <name>`` for any result its Runner reported; and `- Release its lock: `/turnip unlock <name>`` only while this pull request still holds the Project's Lock. The apply offered SHALL be the tool's own apply operation (`apply` for Helmfile). A refused Operation offers no command; a timed-out one offers only the unlock while its Lock is held.
+After the fenced output, the final piece of a Project's section SHALL carry, in order: for a mutating command its Runner reported, the commit whose plan it ran; a blocked note when another pull request's Lock refused the plan (`Locked by #N.`, which GitHub links to that pull request); the lock note explaining why this Project's Lock moved, when it moved (wording and transitions are the `locking` capability's); and a list of commands for that Project alone. The list SHALL offer `- Apply just this project: `/turnip <apply-op> <name>`` only for a successful plan while this pull request still holds the Project's Lock, whatever the plan's counts and whether they were reported, and never for the result of a mutating operation; `- Re-plan it: `/turnip <plan-op> <name>`` for any result its Runner reported; and `- Release its lock: `/turnip unlock <name>`` only while this pull request still holds the Project's Lock. The apply offered SHALL be the tool's own apply operation (`apply` for Helmfile). A refused Operation offers no command; a timed-out one offers only the unlock while its Lock is held.
+
+The commit line SHALL read `Ran the plan made at <sha>.`, or, when that commit was not the pull request's head when the command was given, ``Ran the plan made at <sha>, not the pull request's head (<head sha>). Its result counts toward the `turnip` check of <sha> only.``, each commit written bare as its first seven characters, so GitHub links it.
 
 #### Scenario: Plan with changes keeps its Lock
 - **WHEN** `web`'s `diff` succeeds with changes and the pull request holds `web`'s Lock
@@ -73,7 +75,7 @@ After the fenced output, the final piece of a Project's section SHALL carry, in 
 
 #### Scenario: Plan blocked by another pull request
 - **WHEN** `web`'s plan is refused because pull request #5 holds its Lock
-- **THEN** the section's output is `locked by PR #5` and its trailer reads `Locked by [#5](https://github.com/<owner>/<repo>/pull/5).`
+- **THEN** the section's output is `locked by PR #5` and its trailer reads `Locked by #5.`
 
 #### Scenario: A clean plan whose Lock is kept
 - **WHEN** `web`'s Helmfile `diff` succeeds with no changes, and the pull request keeps `web`'s Lock because Helmfile acts without changes
@@ -94,6 +96,14 @@ After the fenced output, the final piece of a Project's section SHALL carry, in 
 #### Scenario: A failed plan
 - **WHEN** `web`'s `diff` fails
 - **THEN** the section does not offer `Apply just this project`
+
+#### Scenario: An apply at the head
+- **WHEN** `/turnip apply web` runs the plan made at commit `abc1234`, the pull request's head when the command was given
+- **THEN** the section's trailer starts with `Ran the plan made at abc1234.`
+
+#### Scenario: An apply of an earlier commit's plan
+- **WHEN** `/turnip apply web` runs the plan made at commit `abc1234` while the pull request's head is `def5678`
+- **THEN** the trailer starts with ``Ran the plan made at abc1234, not the pull request's head (def5678). Its result counts toward the `turnip` check of abc1234 only.``
 
 ### Requirement: Footer
 The last comment body SHALL end with a footer only when at least one Project in the comment is still locked by this pull request. The footer SHALL read `This pull request holds locks on `a`, `b` until applied or released.`, followed, when any locked Project's Operation ran with arguments, by `Applying replays the scope each plan recorded, which may be narrower than the whole project.`, and then `` `/turnip apply` or `/turnip unlock` ``. The footer SHALL never print a command carrying arguments.
