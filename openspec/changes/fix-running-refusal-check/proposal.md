@@ -32,6 +32,26 @@ never happens: the refused plan is not queued and never runs.
   is planned on the new head
 - The end-user docs stop describing the queued check for this refusal
 
+## What you'll see
+
+A collaborator comments `/turnip diff web` while a plan for `web` runs
+on the same commit:
+
+| | `turnip/diff/web` in the checks list | `web`'s row in the results comment |
+|---|---|---|
+| Today | Queued, titled `diff running, re-plan once it finishes`: it hides the running plan's check, and stays Queued after that plan finishes | `` `diff` is already running for this project; try again once it finishes `` |
+| After | the running plan's check, in progress until the plan finishes, then its result | unchanged |
+
+A push lands while an apply for `web` runs:
+
+| | Checks list on the new head commit |
+|---|---|
+| Today | `turnip/diff/web` Queued, titled `apply running, re-plan once it finishes`; `turnip` in progress, listing `web: not planned, apply running` |
+| After | no `turnip/diff/web` check; `turnip` in progress, listing `web: not planned, apply running`, as today, so the pull request cannot merge before `web` is planned on the new head |
+
+In both, the results comment's row for `web` gives the refusal reason,
+as it does today.
+
 ## Not in this change
 
 - The lock wait's queued check (`locked by PR #N, re-plan once it's

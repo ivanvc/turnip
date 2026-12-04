@@ -20,12 +20,35 @@ someone deletes the Lock in Redis by hand.
 - Closing finds every Lock the pull request holds among the repository's
   Locks themselves, as unlock already does, and releases each; it no
   longer reads the configuration at all
-- The close comment lists every Project released, and, as
-  `fix-concurrent-operations` words it, every Project whose release
-  waits for its running Operation to finish
+- The close comment lists every Project released, and, as it already
+  does, every Project whose release waits for its running Operation to
+  finish
 - When the Locks cannot be read, nothing is released and the close
   comment says so, with the way to try again (reopening and closing the
   pull request), rather than the failure being only logged
+
+## What you'll see
+
+Pull request #4 holds `web`'s Lock and is merged with a `turnip.yaml`
+that no longer names `web`: it removed the Project, moved its directory
+(a Project's name defaults to its directory), or does not parse.
+
+| | Comment on #4 | `web`'s Lock |
+|---|---|---|
+| Today | none for `web` (none at all when `turnip.yaml` does not parse) | held by #4 until someone deletes it in Redis; another pull request's plan for `web` gets `locked by PR #4, re-plan once it's released` |
+| After | `Unlocked the following projects since this PR closed:`, then `- web` | released |
+
+A Lock whose Operation is still running is listed as it is today,
+`- web (released once its running apply finishes)`, now whatever
+`turnip.yaml` says.
+
+Pull request #4 is closed while turnip cannot read the repository's
+Locks:
+
+| | Comment on #4 |
+|---|---|
+| Today | none, or one that leaves out each Project whose release failed; the failure is only logged |
+| After | `turnip could not read this pull request's locks, so none were released. Reopen and close the pull request to try again.` |
 
 ## Capabilities
 
