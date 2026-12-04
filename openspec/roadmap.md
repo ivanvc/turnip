@@ -26,6 +26,7 @@ Nothing is queued; the next is picked from the open changes below.
 | [`fix-invalid-config-check-on-comment`](changes/fix-invalid-config-check-on-comment/) | a comment that finds an invalid `turnip.yaml` marks the `turnip` check, as a push does | | proposal |
 | [`helmfile-hook-policy`](changes/helmfile-hook-policy/) | an operator setting that refuses helmfiles declaring hooks | | proposal |
 | [`operation-scheduling`](changes/operation-scheduling/) | a cap on how many Operations run at once, with a fair queue, and per-Project dependencies that order applies | `fix-invalid-config-check-on-comment` | proposal |
+| [`runner-pod-resources`](changes/runner-pod-resources/) | CPU, memory and ephemeral-storage sizes for every Runner Pod, each request equal to its limit, from the Server and (when permitted) `turnip.yaml`; a configurable start timeout for a node an autoscaler adds | | proposal |
 | [`runner-server-tls`](changes/runner-server-tls/) | TLS on the Runner's gRPC channel, and a Runner that verifies the Server; where the certificate comes from is still open | | proposal |
 | [`signed-images`](changes/signed-images/) | every published image signed with the release workflow's identity, with a signed SBOM per architecture | | proposal |
 
@@ -46,7 +47,6 @@ depend on is complete.
 | `stored-operation-output` | an operator opts into blob storage (S3, a GCS bucket, Azure Blob), and a finished Operation's log is flushed there at once, kept by the bucket's own lifecycle rules, and linked from the comment through turnip's UI | `live-operation-output` | written by the Server, never the Runner, which runs pull request code; who may read it is the same question `live-operation-output` raises |
 | `lock-overview` | every held Lock on one page, releasable from there | `fix-lock-release-on-close` | archived Slice 28 |
 | `runner-pod-placement` | node selectors and tolerations for Runner Pods | | archived Slice 31 |
-| `runner-pod-resources` | requests equal to limits for every Runner Pod | | archived Slice 39 |
 | `runner-pod-disruption` | nothing evicts a Runner partway through | `runner-pod-resources` | archived Slice 41 |
 | `runner-workspace-volume` | an ephemeral volume for a heavy workspace | `runner-pod-resources` | archived Slice 42 |
 | `plugin-kustomize` | Kustomize overlays planned on the pull request and applied by comment | | archived Slice 46 |
