@@ -383,13 +383,13 @@ func (m *RedisLockManager) ListLocks(ctx context.Context, keyPrefix string) ([]L
 	seen := map[string]struct{}{}
 	var keys []string
 	iter := m.client.Scan(ctx, 0, pattern, listBatchSize).Iterator()
-	for iter.Next(ctx) {
+	for key := range iter.Vals(ctx) {
 		// SCAN may return a key more than once.
-		if _, dup := seen[iter.Val()]; dup {
+		if _, dup := seen[key]; dup {
 			continue
 		}
-		seen[iter.Val()] = struct{}{}
-		keys = append(keys, iter.Val())
+		seen[key] = struct{}{}
+		keys = append(keys, key)
 	}
 	if err := iter.Err(); err != nil {
 		return nil, fmt.Errorf("lock: scanning locks under %q: %w", keyPrefix, err)
