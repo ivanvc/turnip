@@ -218,6 +218,11 @@ This repo follows the OpenSpec workflow under `openspec/` (the CLI is
 `npx -y @fission-ai/openspec@1.14.0`; project context and per-artifact
 rules are in `openspec/config.yaml`):
 
+- Each artifact's conventions are `openspec/config.yaml`'s context and
+  rules, which `openspec instructions <artifact> --change <name>` prints
+  with the artifact's template. Archived changes are history, not
+  templates: one may predate a rule. The archived slice a planned item
+  points to is background once that item's change exists.
 - `openspec/specs/<capability>/spec.md` is current behavior, one file per
   capability, as SHALL requirements each with WHEN/THEN scenarios. A known
   defect is stated as current behavior, naming the change that fixes it.

@@ -14,6 +14,20 @@ context: |
   vendor images supply it, and turnip keeps no default or known-version list.
   Every turnip.yaml Runner setting is a runner: field available at the top
   level and per Project, merged by the Runner merge-rules table.
+  turnip's defaults alone get it running: deploy/base and its presets need
+  nothing the docs do not name as a prerequisite, and safer layouts (a
+  separate Runner namespace, a LimitRange) are opt-in steps the docs
+  recommend.
+  Runner access is multi-cloud: a Runner may reach AWS, GCP, Azure or
+  another cluster through mounted Secrets, federation or its
+  ServiceAccount. A spec describes what turnip does not provide without
+  turning it into a limit on how operators supply access.
+  Artifacts justify decisions on turnip's own terms: prior art is
+  "established among GitOps IaC tools", never a named product.
+  Archived changes are history, not templates: these rules are the
+  conventions, and an archived change may predate them. A planned slice's
+  archived write-up is background; once its change exists, the change's
+  proposal and the current specs are what the work builds on.
   Completed history lives in openspec/changes/archive/, including the
   pre-OpenSpec slices and the original platform spec and roadmap
   (2026-10-09-multi-iac-automation-platform), archived in their Kiro
@@ -25,6 +39,8 @@ rules:
     - State what is explicitly out of scope, naming where it is deferred
     - Cite the capabilities the change modifies or adds
     - When the change alters anything turnip renders (a check, a comment, a reply), include a "What you'll see" section showing the reader's before and after concretely
+    - List questions still open under "## Open questions (to settle before the specs)", each with the answer the author leans to; once settled, the answer moves into What Changes with the date it was decided
+    - End with a "## Dependencies" section naming what the change builds on, the open changes it overlaps (ordered in the roadmap's "Depends on" column), and what depends on it
   specs:
     - Requirements use SHALL and describe externally observable behavior, never implementation structure
     - Every requirement has at least one WHEN/THEN scenario
@@ -35,9 +51,13 @@ rules:
     - Prefer Mermaid diagrams for control flow, tables for data and config shapes, short prose for decisions
     - Literal Go only for load-bearing contracts (exported signatures, wire formats, short atomic scripts), never a function body
     - Record each real judgment call as a Decision with "Alternative considered" and "Rejected because"
+    - Use the sections Context, Goals / Non-Goals, Decisions, Verification (the tests that change or are added, and what the pilot confirms), Risks / Trade-offs and Migration Plan (usually none, pre-1.0)
   tasks:
     - Include verification checkpoints, naming the one that matters most and why
-    - End with a "## Task Dependency Graph" section holding a JSON block of zero-based waves, e.g. {"waves":[{"id":0,"tasks":["1.1","1.2"]}]}; tasks in one wave touch disjoint files
+    - End with a "## Task Dependency Graph" section holding a JSON block of zero-based waves, one per line, each with id, name, model, effort and tasks and no description, e.g. {"id":0,"name":"Code and docs","model":"Sonnet","effort":"medium","tasks":["1.1","2.1"]}; tasks in one wave touch disjoint files
+    - A wave's model and effort are what an agent running it uses; implementation, docs and end-to-end checkpoints on Sonnet at medium, build and test checkpoints on Sonnet at low, subtle wiring and the final checkpoint on Opus at medium; a person working by hand can ignore them
+    - Each task ends with how it is verified ("Verify" and the command or check that proves it), then an italic sub-bullet naming the delta capabilities and requirements it implements
+    - Deviations found while implementing go under a closing "## Deviations recorded at implementation" section, each dated and naming its task
     - List repository-owner steps (git, GitHub settings) separately; they are not in the graph
     - Record intermittent test failures with full output rather than rerunning them away
     - The last task archives the change (openspec archive <name>) in the same pull request as the work, so the main specs describe main

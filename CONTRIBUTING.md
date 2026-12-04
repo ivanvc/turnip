@@ -34,6 +34,11 @@ one at a time, each reviewed before the next:
 3. `design.md`: the decisions, and the alternatives rejected.
 4. `tasks.md`: the checkbox plan, with verification checkpoints.
 
+`openspec instructions <artifact> --change <name>` prints each
+artifact's template with the project's context and rules from
+[`openspec/config.yaml`](openspec/config.yaml); follow those rather than
+an archived change, which may predate them.
+
 To review spec deltas, run `make spec-diff CHANGE=<name>`: it shows what
 each requirement gains and loses, word by word, rather than the whole
 requirement a delta repeats. CI puts the same view on every run's
