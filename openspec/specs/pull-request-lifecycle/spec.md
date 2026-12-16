@@ -137,9 +137,7 @@ On the automatic path the Server SHALL apply, in order: the event's action, the 
 - **THEN** a plan for `web` is dispatched
 
 ### Requirement: Closing cleans up
-On `closed`, for drafts and forks as for any pull request, the Server SHALL release the pull request's Locks, each with an Operation running under it once that Operation is finalized, and post the list of released Projects (see the `locking` capability for which Locks and the comment's wording), and SHALL delete the pull request's record of plan comments to minimize (see the `pr-comment` capability). The record SHALL be deleted even when the configuration cannot be read. Closing SHALL NOT change the `turnip` check.
-
-Known issue: close finds the Locks to release from the head commit's configuration, so renamed or removed Projects keep their Locks and an unreadable configuration releases nothing (only logged). Fix proposed in change `fix-lock-release-on-close`.
+On `closed`, for drafts and forks as for any pull request, the Server SHALL release the pull request's Locks, each with an Operation running under it once that Operation is finalized, and post the list of released Projects (see the `locking` capability for which Locks and the comment's wording), and SHALL delete the pull request's record of plan comments to minimize (see the `pr-comment` capability). Closing SHALL NOT read the configuration: the Locks are found among the repository's Locks (see the `locking` capability), and the record is deleted in any case. Closing SHALL NOT change the `turnip` check.
 
 #### Scenario: A pull request with Locks is closed
 - **WHEN** a pull request holding Locks on `web` and `api` is closed without merging
@@ -151,7 +149,7 @@ Known issue: close finds the Locks to release from the head commit's configurati
 
 #### Scenario: Close with an unreadable configuration
 - **WHEN** a pull request is closed and its configuration cannot be fetched
-- **THEN** no Lock is released, the failure is logged, and the plan-comment record is still deleted
+- **THEN** every Lock it holds is still released and listed, and the plan-comment record is deleted
 
 #### Scenario: Closed while an Operation runs
 - **WHEN** a pull request is closed while its apply for `web` is running

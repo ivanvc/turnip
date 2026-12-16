@@ -83,8 +83,11 @@ lock, no Job.
 There is no distinction between merged and closed-without-merging. Both
 are closed, and the reason applies to each: the cleanup that runs when a
 pull request closes has already happened, so anything turnip started
-afterwards would hold a lock with no remaining event to release it. You
-would have to clear it by hand with `/turnip unlock`.
+afterwards would hold a lock with no remaining event to release it.
+`/turnip unlock` is refused on a closed pull request for the same reason.
+If a closed pull request still holds a lock, reopen it and close it
+again: the close releases every lock it holds. Wait for any checks the
+reopen starts before closing.
 
 On a pull request closed *without* merging there is a second reason.
 turnip merges the base branch into the head commit before running, so
@@ -193,6 +196,14 @@ result, not at the close; the close comment lists it as
 pull request's plan for the project waits on the lock meanwhile.
 `/turnip unlock` is refused for a project while an operation runs for it
 (see [Releasing a lock manually](commands.md#releasing-a-lock-manually)).
+
+Merging or closing releases every lock the pull request holds, whatever
+its `turnip.yaml` says: the file may be invalid, or the pull request may
+have removed or renamed a project, and the lock is still released and
+listed under the name it was locked under. If turnip cannot read the
+pull request's locks, it releases none and comments `turnip could not
+read this pull request's locks, so none were released. Reopen and close
+the pull request to try again.` Do that once the problem has passed.
 
 A tool *can act without changes* when one of its mutating commands can
 change infrastructure even though the plan found nothing; a project of

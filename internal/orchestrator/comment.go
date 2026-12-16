@@ -338,6 +338,33 @@ func memoMutationRequirements(check *mutationRequirementCheck, requirements []st
 	}
 }
 
+// heldByPR is a Lock a pull request holds, with its Project's name taken
+// from the Lock's key.
+type heldByPR struct {
+	name   string
+	status lock.LockStatus
+}
+
+// listHeldLocks lists the repository's Locks and returns those the pull
+// request holds, sorted by Project name. It reads every Lock before it
+// returns and fails as a whole when any read fails. Close and bare unlock
+// share it, so they find a pull request's Locks the same way.
+func (o *Orchestrator) listHeldLocks(ctx context.Context, owner, repoName string, prNumber int) ([]heldByPR, error) {
+	prefix := projectKey(owner, repoName, "")
+	listed, err := o.locks.ListLocks(ctx, prefix)
+	if err != nil {
+		return nil, err
+	}
+	var held []heldByPR
+	for _, l := range listed {
+		if l.Status.Locked && l.Status.PRNumber == prNumber {
+			held = append(held, heldByPR{name: strings.TrimPrefix(l.ProjectKey, prefix), status: l.Status})
+		}
+	}
+	sort.Slice(held, func(i, j int) bool { return held[i].name < held[j].name })
+	return held, nil
+}
+
 // handleUnlock releases this pull request's locks without reading
 // turnip.yaml: the write check comes first, so a refused author causes no
 // lock reads; then the locks are found among the repository's own (a
@@ -360,25 +387,15 @@ func (o *Orchestrator) handleUnlock(ctx context.Context, cmd *github.TriggerComm
 
 	const couldNotRead = "turnip could not read this pull request's locks, so nothing was unlocked. Comment again to retry."
 
-	// held is the lock of each selected project, in the order to report.
-	type heldLock struct {
-		name   string
-		status lock.LockStatus
-	}
-	var found []heldLock
+	// found is the lock of each selected project, in the order to report.
+	var found []heldByPR
 	if len(cmd.Projects) == 0 {
-		prefix := projectKey(repo.Owner, repo.Name, "")
-		listed, err := o.locks.ListLocks(ctx, prefix)
+		listed, err := o.listHeldLocks(ctx, repo.Owner, repo.Name, prNumber)
 		if err != nil {
 			slog.ErrorContext(ctx, "listing locks for unlock", "owner", repo.Owner, "repo", repo.Name, "pr_number", prNumber, "error", err)
 			return couldNotRead
 		}
-		for _, l := range listed {
-			if l.Status.Locked && l.Status.PRNumber == prNumber {
-				found = append(found, heldLock{name: strings.TrimPrefix(l.ProjectKey, prefix), status: l.Status})
-			}
-		}
-		sort.Slice(found, func(i, j int) bool { return found[i].name < found[j].name })
+		found = listed
 	} else {
 		// Every read happens before any release, so a failed read
 		// releases nothing.
@@ -394,7 +411,7 @@ func (o *Orchestrator) handleUnlock(ctx context.Context, cmd *github.TriggerComm
 				return couldNotRead
 			}
 			if status != nil && status.Locked {
-				found = append(found, heldLock{name: name, status: *status})
+				found = append(found, heldByPR{name: name, status: *status})
 			}
 		}
 	}

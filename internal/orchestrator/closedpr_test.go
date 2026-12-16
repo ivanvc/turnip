@@ -179,9 +179,7 @@ func TestHandlePullRequest_ReopenedPlansLikeAnOpen(t *testing.T) {
 func TestHandlePullRequest_ClosedEventStillReleasesLocksWhenNotOpen(t *testing.T) {
 	var released []string
 	locks := &fakeLockManager{
-		isLockedByPRFunc: func(ctx context.Context, projectKey string, prNumber int) (bool, error) {
-			return true, nil
-		},
+		listLocksFunc: listHeld(map[string]int{"helm-a": 42, "helm-b": 42}),
 		releaseLockFunc: func(ctx context.Context, projectKey string, prNumber int) error {
 			released = append(released, projectKey)
 			return nil

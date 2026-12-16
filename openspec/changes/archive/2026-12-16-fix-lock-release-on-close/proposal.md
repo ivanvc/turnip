@@ -62,8 +62,10 @@ Locks:
 ## Impact
 
 `internal/orchestrator` close handling, reusing `ListLocks` and
-`ReleaseOnClose`; `docs/using/pull-requests.md` ("What releases a lock").
-No change to `internal/lock`.
+`ReleaseOnClose`; `docs/using/pull-requests.md` ("What releases a lock"
+and "Closed and merged pull requests") and `docs/using/troubleshooting.md`
+("Lock contention"), which tell a reader to release a lock with
+`/turnip unlock` where unlock cannot. No change to `internal/lock`.
 
 ## Dependencies
 

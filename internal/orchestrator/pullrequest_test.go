@@ -209,9 +209,7 @@ func TestHandlePullRequest_ForeignPullRequestIsRefused(t *testing.T) {
 func TestHandlePullRequest_ClosedForeignPullRequestStillReleasesLocks(t *testing.T) {
 	var released []string
 	locks := &fakeLockManager{
-		isLockedByPRFunc: func(ctx context.Context, projectKey string, prNumber int) (bool, error) {
-			return true, nil
-		},
+		listLocksFunc: listHeld(map[string]int{"helm-a": 42, "helm-b": 42}),
 		releaseLockFunc: func(ctx context.Context, projectKey string, prNumber int) error {
 			released = append(released, projectKey)
 			return nil
@@ -328,9 +326,7 @@ func TestHandlePullRequest_ReadyForReviewPlans(t *testing.T) {
 func TestHandlePullRequest_ClosedDraftStillReleasesLocks(t *testing.T) {
 	var released []string
 	locks := &fakeLockManager{
-		isLockedByPRFunc: func(ctx context.Context, projectKey string, prNumber int) (bool, error) {
-			return true, nil
-		},
+		listLocksFunc: listHeld(map[string]int{"helm-a": 42, "helm-b": 42}),
 		releaseLockFunc: func(ctx context.Context, projectKey string, prNumber int) error {
 			released = append(released, projectKey)
 			return nil
@@ -464,9 +460,7 @@ func TestHandlePlanTrigger_InvalidConfigStillPostsComment(t *testing.T) {
 func TestHandlePRClosed_ReleasesOnlyLocksHeldByThisPR(t *testing.T) {
 	var released []string
 	locks := &fakeLockManager{
-		isLockedByPRFunc: func(ctx context.Context, projectKey string, prNumber int) (bool, error) {
-			return projectKey == "owner/repo/helm-a", nil
-		},
+		listLocksFunc: listHeld(map[string]int{"helm-a": 42, "helm-b": 99}),
 		releaseLockFunc: func(ctx context.Context, projectKey string, prNumber int) error {
 			released = append(released, projectKey)
 			return nil
@@ -489,9 +483,7 @@ func TestHandlePRClosed_ReleasesOnlyLocksHeldByThisPR(t *testing.T) {
 
 func TestHandlePRClosed_NoLocksHeldPostsNoComment(t *testing.T) {
 	locks := &fakeLockManager{
-		isLockedByPRFunc: func(ctx context.Context, projectKey string, prNumber int) (bool, error) {
-			return false, nil
-		},
+		listLocksFunc: listHeld(map[string]int{"helm-b": 99}),
 	}
 	client := newTestRedisClient(t)
 	o := &Orchestrator{locks: locks, plugins: testRegistry(), catalog: testCatalog(), records: newRecordStore(client), triggers: newTriggerStore(client), redis: client}
@@ -507,7 +499,7 @@ func TestHandlePRClosed_NoLocksHeldPostsNoComment(t *testing.T) {
 }
 
 func TestHandlePRClosed_AlwaysDeletesPlanCommentRecord(t *testing.T) {
-	locks := &fakeLockManager{isLockedByPRFunc: func(ctx context.Context, projectKey string, prNumber int) (bool, error) { return false, nil }}
+	locks := &fakeLockManager{listLocksFunc: listHeld(map[string]int{})}
 	client := newTestRedisClient(t)
 	o := &Orchestrator{locks: locks, plugins: testRegistry(), catalog: testCatalog(), records: newRecordStore(client), triggers: newTriggerStore(client), redis: client}
 	require.NoError(t, o.records.SetPlanCommentRecord(context.Background(), "owner", "repo", 42, []string{"node-1"}))
