@@ -84,13 +84,21 @@ func TestConcurrentOperations_PlanCommentedWhileTheAutomaticPlanRuns(t *testing.
 	assert.Equal(t, "`diff` is already running for this project; try again once it finishes", refused.Output)
 	assert.Equal(t, 1, jobsClient.createCount(), "no Runner Job for the comment's plan")
 
+	id := awaitOperation(t, o, "helm-a", "diff")
 	created, updated := client.projectChecks(commented)
-	require.Len(t, created, 2, "the running plan's check, and the refused plan's")
+	require.Len(t, created, 1, "the running plan's check is the only one on the commit")
 	assert.Equal(t, "in_progress", created[0].Status)
-	assert.Equal(t, "queued", created[1].Status)
-	assert.Equal(t, "diff running, re-plan once it finishes", created[1].Title)
-	assert.Equal(t, refused.Output, created[1].Summary)
-	assert.Empty(t, updated, "the running plan's check is left alone")
+	assert.Equal(t, testPR.HeadSHA, created[0].HeadSHA)
+	assert.Empty(t, updated, "the refusal updates no check")
+
+	require.NoError(t, o.HandleResult(ctx, id, rpc.OperationResult{Success: true, Output: "plan output"}))
+
+	created, updated = client.projectChecks(commented)
+	assert.Len(t, created, 1, "delivering the result creates no second check")
+	require.NotEmpty(t, updated, "the running plan's check is completed")
+	last := updated[len(updated)-1]
+	assert.Equal(t, "completed", last.Status)
+	assert.Equal(t, created[0].Name, last.Name)
 }
 
 func TestConcurrentOperations_PushDuringAnApply(t *testing.T) {
@@ -111,12 +119,9 @@ func TestConcurrentOperations_PushDuringAnApply(t *testing.T) {
 	assert.Equal(t, 1, jobsClient.createCount(), "only the apply's Runner Job")
 
 	created, _ := client.projectChecks(plan)
-	require.Len(t, created, 1)
-	assert.Equal(t, "queued", created[0].Status)
-	assert.Empty(t, created[0].Conclusion)
-	assert.Equal(t, "apply running, re-plan once it finishes", created[0].Title)
-	assert.Equal(t, refused.Output, created[0].Summary)
-	assert.Equal(t, "def456", created[0].HeadSHA, "the check is on the new head")
+	for _, c := range created {
+		assert.NotEqual(t, "def456", c.HeadSHA, "the refused plan creates no check on the new head")
+	}
 
 	st, err := o.records.ReadPRStatus(ctx, prRef{Owner: testRepo.Owner, Repo: testRepo.Name, PRNumber: pushed.Number, HeadSHA: pushed.HeadSHA})
 	require.NoError(t, err)

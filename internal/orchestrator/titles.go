@@ -111,13 +111,6 @@ func lockWaitTitle(blockedBy int) string {
 	return "locked by another pull request, re-plan once it's released"
 }
 
-// operationRunningTitle is a plan's refused because operation is running
-// for the same Project: queued like a Lock_Wait, since nothing failed, and
-// saying what to do once it finishes.
-func operationRunningTitle(operation string) string {
-	return operation + " running, re-plan once it finishes"
-}
-
 // notPermittedTitle is a Configuration_Refusal's Project_Check: the
 // setting named exactly as TURNIP_ALLOWED_OVERRIDES spells it, so the fix
 // can be found from the title alone.

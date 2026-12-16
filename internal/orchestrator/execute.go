@@ -495,10 +495,12 @@ func refusalEntry(t Target, r refusal) ProjectEntry {
 
 // refusalCheck makes the Project_Check say what the refusal was. A plan
 // refused before its check existed gets one created for it, queued for a
-// Lock_Wait and failed otherwise, because nothing else would put the
-// refusal in the checks list. A check that already exists is completed as
-// failed for any Operation and any kind: leaving it in progress would claim
-// a run that is not happening (check-run-refusals Requirement 4.4). The
+// Lock_Wait and failed for a Configuration_Refusal or turnip's own failure,
+// because nothing else would put the refusal in the checks list. A plan
+// refused because an Operation is already running gets none (see the case
+// below). A check that already exists is completed as failed for any
+// Operation and any kind: leaving it in progress would claim a run that is
+// not happening (check-run-refusals Requirement 4.4). The
 // kind only chooses its Title there, so a refusal added later that forgets
 // to pick one still cannot leave the check stuck.
 //
@@ -537,7 +539,11 @@ func (o *Orchestrator) refusalCheck(ctx context.Context, client github.GitHubCli
 	case refusalLockWait:
 		opts.Status, opts.Title = "queued", lockWaitTitle(r.blockedBy)
 	case refusalRunning:
-		opts.Status, opts.Title = "queued", operationRunningTitle(r.running)
+		// No check: on the running Operation's commit, one of the same name
+		// would hide that Operation's own, since GitHub shows the most recent
+		// check run of a name. The comment row and the turnip record carry
+		// the refusal.
+		return checkCreate, nil
 	case refusalConfiguration:
 		opts.Status, opts.Conclusion, opts.Title = "completed", "failure", notPermittedTitle(r.setting)
 	case refusalInfrastructure:
