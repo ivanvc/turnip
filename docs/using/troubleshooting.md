@@ -82,9 +82,10 @@ instead of a plan or apply running.
 **Symptom**: a project's row in the comment reads `` `apply` is already
 running for this project; try again once it finishes `` (with `diff`, or
 the tool's other operation, in place of `apply`). A plan, automatic or
-commented, refused this way has a queued check titled `apply running, re-plan once
-it finishes`, and the `turnip` check shows the project as `not planned,
-apply running`.
+commented, refused this way creates no check of its own (on the same
+commit, it would hide the running operation's check, since GitHub shows
+the most recent check run of a name), and the `turnip` check shows the
+project as `not planned, apply running`.
 
 Only one operation runs for a project at a time, and turnip does not
 queue the second (another pull request is kept out by the lock, as

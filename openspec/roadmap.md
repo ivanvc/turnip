@@ -22,7 +22,6 @@ Nothing is queued; the next is picked from the open changes below.
 | Change | What it does | Depends on | Stage |
 |---|---|---|---|
 | [`fix-lock-release-on-close`](changes/fix-lock-release-on-close/) | closing a pull request releases every Lock it holds, whatever its configuration | | specs |
-| [`fix-running-refusal-check`](changes/fix-running-refusal-check/) | an operation refused as already running creates no check, so it no longer hides the running one | | specs |
 | [`fix-invalid-config-check-on-comment`](changes/fix-invalid-config-check-on-comment/) | a comment that finds an invalid `turnip.yaml` marks the `turnip` check, as a push does | | proposal |
 | [`helmfile-hook-policy`](changes/helmfile-hook-policy/) | an operator setting that refuses helmfiles declaring hooks | | proposal |
 | [`operation-scheduling`](changes/operation-scheduling/) | a cap on how many Operations run at once, with a fair queue, and per-Project dependencies that order applies | `fix-invalid-config-check-on-comment` | proposal |

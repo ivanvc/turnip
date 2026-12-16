@@ -269,7 +269,6 @@ Details worth knowing:
   | the Runner Job was refused | `Runner Job could not be created` |
   | timed out | what turnip found, e.g. `Job ...: container stuck (ImagePullBackOff)` |
   | a plan waiting on another pull request's lock | `queued`: `locked by PR #5, re-plan once it's released` |
-  | a plan refused because an operation is running for the project | `queued`: `apply running, re-plan once it finishes` |
   | a plan refused because the base branch could not be read | `base branch could not be read` |
   | `turnip.yaml` asks for an override the Server doesn't permit | `runner.serviceAccount is not permitted`, `clone.submodules is not permitted` |
   | turnip failed before the Runner started | `lock could not be acquired`, `operation could not be recorded`, `Runner Job could not be built` |
@@ -290,8 +289,7 @@ Details worth knowing:
   that changed nothing still shows `no changes`, exactly as a plan does.
 
   **A queued check is not a failure.** The plan did not run because
-  another pull request holds the project's lock (or, for `apply running,
-  re-plan once it finishes`, because an operation is still running), which is nothing this
+  another pull request holds the project's lock, which is nothing this
   pull request's author can fix, so the check waits rather than turning
   red. When the holder is unknown the title reads `locked by another pull
   request, re-plan once it's released`. **turnip does not re-plan on its

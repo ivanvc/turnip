@@ -184,29 +184,15 @@ func TestPinnedFlow_PushDuringPlanThenApplyRunsAtThePlan(t *testing.T) {
 	// B is pushed while A's plan runs: its automatic plan is refused.
 	f.client.setHead(pinnedCommitB, "web/main.tf")
 	f.push(pinnedCommitB)
-	require.Eventually(t, func() bool {
-		created, _ := f.client.projectChecks(flowTarget("web", "diff"))
-		for _, c := range created {
-			if c.HeadSHA == pinnedCommitB {
-				return true
-			}
-		}
-		return false
-	}, 5*time.Second, time.Millisecond, "the refused plan's check on B")
-	created, _ := f.client.projectChecks(flowTarget("web", "diff"))
-	var onB []github.CheckRunOptions
-	for _, c := range created {
-		if c.HeadSHA == pinnedCommitB {
-			onB = append(onB, c)
-		}
-	}
-	require.Len(t, onB, 1)
-	assert.Equal(t, "queued", onB[0].Status)
-	assert.Equal(t, "diff running, re-plan once it finishes", onB[0].Title)
-	// The refusal records its Outcome after it creates the check.
 	want := ProjectEntry{Outcome: OutcomeNotPlanned, Operation: "diff", Running: "diff"}
 	assert.Eventually(t, func() bool { return f.entry(pinnedCommitB, "web") == want }, 5*time.Second, time.Millisecond,
 		"B's turnip record reads: not planned, diff running")
+	// The refusal creates no check before it records its Outcome, so none
+	// can appear on B now.
+	created, _ := f.client.projectChecks(flowTarget("web", "diff"))
+	for _, c := range created {
+		assert.NotEqual(t, pinnedCommitB, c.HeadSHA, "the refused plan creates no check on B")
+	}
 
 	// The plan at A finishes.
 	require.NoError(t, f.o.HandleResult(ctx, planID, rpc.OperationResult{Success: true, Changes: rpc.ChangeSummary{Add: 1}}))
