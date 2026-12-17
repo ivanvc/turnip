@@ -24,6 +24,10 @@ To confirm in the pilot, each removed once confirmed:
   merge a pull request that holds a Project's Lock and moves that
   Project's directory: the close comment lists the Project under its
   old name, and another pull request can plan it.
+- `fix-running-refusal-outcome` (archived 2026-12-17): after an apply,
+  comment `/turnip diff` twice on the same commit. The second comment's
+  row says the diff is already running, `turnip` stays passed, and the
+  first plan's result updates it.
 
 ## Open changes
 

@@ -75,6 +75,25 @@ func TestConcurrentOperations_PlanCommentedWhileTheAutomaticPlanRuns(t *testing.
 
 	require.Nil(t, o.dispatchOnly(ctx, client, testRepo, testPR, testHelmfileTarget()), "the automatic plan is admitted")
 
+	ref := prRef{Owner: testRepo.Owner, Repo: testRepo.Name, PRNumber: testPR.Number, HeadSHA: testPR.HeadSHA}
+	turnipRuns := func() int {
+		client.mu.Lock()
+		defer client.mu.Unlock()
+		n := 0
+		for _, opts := range client.created {
+			if opts.Name == aggregateCheckName {
+				n++
+			}
+		}
+		for _, opts := range client.updated {
+			if opts.Name == aggregateCheckName {
+				n++
+			}
+		}
+		return n
+	}
+	turnipBefore := turnipRuns()
+
 	commented := testHelmfileTarget()
 	commented.TriggeredBy = "alice"
 	refused := o.dispatchOnly(ctx, client, testRepo, testPR, commented)
@@ -90,8 +109,19 @@ func TestConcurrentOperations_PlanCommentedWhileTheAutomaticPlanRuns(t *testing.
 	assert.Equal(t, "in_progress", created[0].Status)
 	assert.Equal(t, testPR.HeadSHA, created[0].HeadSHA)
 	assert.Empty(t, updated, "the refusal updates no check")
+	assert.Equal(t, turnipBefore, turnipRuns(), "the refusal creates or updates no turnip check run")
+
+	st, err := o.records.ReadPRStatus(ctx, ref)
+	require.NoError(t, err)
+	assert.NotContains(t, st.Projects, "helm-a", "the refusal leaves the Project's entry untouched while the plan runs")
 
 	require.NoError(t, o.HandleResult(ctx, id, rpc.OperationResult{Success: true, Output: "plan output"}))
+
+	st, err = o.records.ReadPRStatus(ctx, ref)
+	require.NoError(t, err)
+	require.Contains(t, st.Projects, "helm-a", "the plan's result sets the entry")
+	assert.NotEqual(t, OutcomeNotPlanned, st.Projects["helm-a"].Outcome)
+	assert.Empty(t, st.Projects["helm-a"].Running)
 
 	created, updated = client.projectChecks(commented)
 	assert.Len(t, created, 1, "delivering the result creates no second check")

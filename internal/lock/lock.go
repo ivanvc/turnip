@@ -35,6 +35,10 @@ const (
 type RunningOperation struct {
 	ID        string `json:"operation_id"`
 	Operation string `json:"operation"`
+	// Commit is the commit the Operation runs at, which its Outcome is
+	// recorded on: a plan's head, a mutating command's plan commit.
+	// Empty on a Lock written before this field existed.
+	Commit string `json:"commit,omitempty"`
 }
 
 // LockData is the JSON-serialized value stored in Redis/Valkey per Lock.

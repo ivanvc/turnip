@@ -2,6 +2,7 @@ package lock
 
 import (
 	"context"
+	"encoding/json"
 	"sync"
 	"testing"
 
@@ -22,6 +23,7 @@ func admitApply(t *testing.T, m *RedisLockManager, key string, prNumber int) Adm
 	s, err := m.Snapshot(ctx, key)
 	require.NoError(t, err)
 	a := admission("apply")
+	a.Running.Commit = testCommit
 	res, err := m.AdmitMutating(ctx, key, prNumber, s, a)
 	require.NoError(t, err)
 	require.True(t, res.Admitted)
@@ -133,6 +135,7 @@ func TestAdmission_LiveRunningOperationRefusesAPlan(t *testing.T) {
 	ctx := context.Background()
 	m, mr := newTestManager(t)
 	first := admission("plan")
+	first.Running.Commit = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
 	_, err := m.AcquireForPlan(ctx, pkey, 1, "auto", first)
 	require.NoError(t, err)
 	before := rawLock(t, mr, pkey)
@@ -143,6 +146,13 @@ func TestAdmission_LiveRunningOperationRefusesAPlan(t *testing.T) {
 	assert.False(t, res.Admitted)
 	require.NotNil(t, res.Running)
 	assert.Equal(t, first.Running, *res.Running)
+	assert.Equal(t, first.Running.Commit, res.Running.Commit)
+
+	s, err := m.Snapshot(ctx, pkey)
+	require.NoError(t, err)
+	require.NotNil(t, s)
+	require.NotNil(t, s.Running)
+	assert.Equal(t, first.Running.Commit, s.Running.Commit, "a snapshot returns the commit")
 	assert.Zero(t, res.HeldBy)
 	assert.Equal(t, before, rawLock(t, mr, pkey), "nothing written")
 	assert.False(t, mr.Exists(recordKey(second.Running.ID)), "no record for a refused Operation")
@@ -164,6 +174,7 @@ func TestAdmission_LiveRunningOperationRefusesAMutatingCommand(t *testing.T) {
 	assert.False(t, res.Admitted)
 	require.NotNil(t, res.Running)
 	assert.Equal(t, first.Running, *res.Running)
+	assert.Equal(t, testCommit, res.Running.Commit)
 	assert.Equal(t, before, rawLock(t, mr, pkey))
 	assert.False(t, mr.Exists(recordKey(second.Running.ID)))
 
@@ -652,4 +663,17 @@ func TestReleaseOnClose_ImmediateWhenNothingRunsOrItsRecordIsGone(t *testing.T) 
 		require.ErrorIs(t, err, ErrLockedByOtherPR)
 		assert.True(t, mr.Exists(lockKey(pkey)))
 	})
+}
+
+func TestLockData_StoredRunningWithoutCommitDecodesEmpty(t *testing.T) {
+	raw := `{"pr_number":1,"locked_at":"2026-01-01T00:00:00Z","locked_by":"auto","running":{"operation_id":"op-1","operation":"plan"}}`
+	var d LockData
+	require.NoError(t, json.Unmarshal([]byte(raw), &d))
+	require.NotNil(t, d.Running)
+	assert.Equal(t, "op-1", d.Running.ID)
+	assert.Empty(t, d.Running.Commit)
+
+	out, err := json.Marshal(d.Running)
+	require.NoError(t, err)
+	assert.NotContains(t, string(out), "commit", "omitted when empty")
 }

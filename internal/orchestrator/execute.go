@@ -84,7 +84,13 @@ func (o *Orchestrator) executeOne(ctx context.Context, client github.GitHubClien
 			action, err := o.refusalCheck(ctx, client, repo, pr, t, isPlan, checkRunID, r)
 			rejected = appendCheckRunNote(rejected, action, err)
 		}
-		if isPlan {
+		// The exception: a plan refused because an Operation is running on
+		// this same commit records nothing. That Operation's result sets
+		// the Project's Outcome, and a refusal written after it would
+		// replace the Outcome with "not planned". An empty commit (a Lock
+		// that names none) records as usual.
+		ownCommit := r.kind == refusalRunning && r.runningCommit != "" && r.runningCommit == pr.HeadSHA
+		if isPlan && !ownCommit {
 			ref := prRef{Owner: repo.Owner, Repo: repo.Name, PRNumber: pr.Number, HeadSHA: pr.HeadSHA}
 			if err := o.recordOutcome(ctx, client, ref, t.Project.Name, refusalEntry(t, r)); err != nil {
 				log.ErrorContext(ctx, "recording refused plan for the aggregate check", "error", err)
@@ -190,7 +196,7 @@ func (o *Orchestrator) executeOne(ctx context.Context, client github.GitHubClien
 			return lock.Admission{}, fmt.Errorf("marshaling operation record %q: %w", operationID, err)
 		}
 		return lock.Admission{
-			Running: lock.RunningOperation{ID: operationID, Operation: t.Operation},
+			Running: lock.RunningOperation{ID: operationID, Operation: t.Operation, Commit: at.commit},
 			Record:  payload,
 		}, nil
 	}
@@ -243,7 +249,7 @@ func (o *Orchestrator) executeOne(ctx context.Context, client github.GitHubClien
 		if !admitted.Admitted {
 			metrics.LockAttempt("rejected")
 			if admitted.Running != nil {
-				return reject(runningRefusal(admitted.Running.Operation))
+				return reject(runningRefusal(*admitted.Running))
 			}
 			if admitted.HeldBy == 0 {
 				// The holder could not be determined, so the message says
@@ -456,6 +462,9 @@ type refusal struct {
 	setting   string // Configuration_Refusal: "runner.serviceAccount", …
 	title     string // Infrastructure_Error: its Title, from titles.go
 	running   string // refusalRunning: the running Operation's name
+	// refusalRunning: the commit the running Operation's Outcome is
+	// recorded on, empty when the Lock names none.
+	runningCommit string
 }
 
 // overrideRefusal classifies a refused override by its error type. Both
@@ -621,7 +630,7 @@ func (o *Orchestrator) admitMutating(ctx context.Context, key string, prNumber i
 		case s == nil || s.Status.PRNumber != prNumber:
 			return refuse(noLockReason)
 		case s.Running != nil:
-			r := runningRefusal(s.Running.Operation)
+			r := runningRefusal(*s.Running)
 			return nil, &r
 		case s.Status.State == lock.StatePlanStale:
 			return refuse(stalePlanReason)
@@ -657,7 +666,7 @@ func (o *Orchestrator) admitMutating(ctx context.Context, key string, prNumber i
 			// manager's own re-check disagreeing; refused as it says.
 			switch {
 			case res.Running != nil:
-				r := runningRefusal(res.Running.Operation)
+				r := runningRefusal(*res.Running)
 				return nil, &r
 			case res.HeldBy != 0:
 				return refuse(noLockReason)
@@ -677,13 +686,15 @@ const (
 	noPlanReason    = "no plan recorded; a new plan is required"
 )
 
-// runningRefusal refuses an Operation because operation is running for
-// the same Project.
-func runningRefusal(operation string) refusal {
+// runningRefusal refuses an Operation because running, the Operation the
+// Lock names, is running for the same Project. It keeps running's commit,
+// so a refused plan can tell whether it was refused on that commit.
+func runningRefusal(running lock.RunningOperation) refusal {
 	return refusal{
-		kind:    refusalRunning,
-		reason:  fmt.Sprintf("`%s` is already running for this project; try again once it finishes", operation),
-		running: operation,
+		kind:          refusalRunning,
+		reason:        fmt.Sprintf("`%s` is already running for this project; try again once it finishes", running.Operation),
+		running:       running.Operation,
+		runningCommit: running.Commit,
 	}
 }
 
