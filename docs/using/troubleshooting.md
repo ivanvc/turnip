@@ -64,10 +64,15 @@ instead of a plan or apply running.
 - **Locked by another PR**: the comment names the PR holding the lock,
   and the project's check is queued with the same PR in its title. Either
   wait for that PR to merge/close (which releases the lock automatically)
-  or have someone with write access comment `/turnip unlock <project>` on
-  this PR to force it. That is only appropriate if you're sure the other
-  PR's plan is stale or abandoned. Then re-plan: turnip does not re-plan
-  on its own when the lock is released.
+  or ask someone with write access to comment `/turnip unlock <project>`
+  on *the PR that holds the lock*: unlock releases only the locks of the
+  PR it is commented on, so commenting it on yours does nothing to
+  another PR's lock. That is only appropriate if you're sure the other
+  PR's plan is stale or abandoned. If the holder is already closed,
+  unlock is refused there; reopen it and close it again instead, which
+  releases its locks (wait for any checks the reopen starts before
+  closing). Then re-plan: turnip does not re-plan on its own when the
+  lock is released.
 - **Apply rejected: no plan data / wrong PR holds the lock**: this means
   either no plan has run yet for this PR, or the lock is held by a
   *different* PR. Comment `/turnip diff <project>` (or push a commit that

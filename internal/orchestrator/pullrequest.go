@@ -164,45 +164,49 @@ func prRefFor(event *github.WebhookEvent) prRef {
 	}
 }
 
+// handlePRClosed releases every Lock the pull request holds, found among
+// the repository's Locks as bare unlock finds them, never by reading
+// turnip.yaml, so a Project the pull request renamed or removed is
+// released too. A Lock with a running Operation is released when that
+// Operation ends. When the Locks cannot be read, none is released and the
+// comment says how to retry. The plan-comment record is deleted in any
+// case.
 func (o *Orchestrator) handlePRClosed(ctx context.Context, client github.GitHubClient, event *github.WebhookEvent) error {
 	owner, repoName, prNumber := event.Repository.Owner, event.Repository.Name, event.PullRequest.Number
 
-	cfg, err := fetchConfig(ctx, client, owner, repoName, event.PullRequest.HeadSHA, o.catalog)
-	if err != nil {
-		// No other source of Project identity exists in this stateless
-		// design — log and skip Lock release, but the PlanCommentRecord
-		// deletion below is independent of knowing any Project.
-		slog.ErrorContext(ctx, "fetching config at PR close", "owner", owner, "repo", repoName, "pr_number", prNumber, "error", err)
-		cfg = nil
-	}
-
 	var unlocked []string
-	if cfg != nil {
-		for _, project := range cfg.Projects {
-			key := projectKey(owner, repoName, project.Name)
-			// Through the transition table, for the same reason as the
-			// manual unlock: a closing pull request releases from any
-			// state, and the day that stops being true there has to be a
-			// row to change rather than a caller to remember.
-			tr, running, err := o.locks.ReleaseOnClose(ctx, key, prNumber)
-			if err != nil {
-				// A Lock held by a different pull request is the ordinary
-				// case, not a problem worth logging on every close.
-				if !errors.Is(err, lock.ErrLockedByOtherPR) {
-					slog.ErrorContext(ctx, "releasing lock on PR close", "lock_key", key, "error", err)
-				}
-				continue
+	held, err := o.listHeldLocks(ctx, owner, repoName, prNumber)
+	if err != nil {
+		slog.ErrorContext(ctx, "listing locks at PR close", "owner", owner, "repo", repoName, "pr_number", prNumber, "error", err)
+		if _, postErr := client.PostComment(ctx, owner, repoName, prNumber,
+			"turnip could not read this pull request's locks, so none were released. Reopen and close the pull request to try again."); postErr != nil {
+			slog.ErrorContext(ctx, "posting could-not-read comment", "owner", owner, "repo", repoName, "pr_number", prNumber, "error", postErr)
+		}
+	}
+	for _, h := range held {
+		key := projectKey(owner, repoName, h.name)
+		// Through the transition table, for the same reason as the
+		// manual unlock: a closing pull request releases from any
+		// state, and the day that stops being true there has to be a
+		// row to change rather than a caller to remember.
+		tr, running, err := o.locks.ReleaseOnClose(ctx, key, prNumber)
+		if err != nil {
+			// A Lock that changed hands since the listing is the ordinary
+			// case, not a problem worth logging on every close.
+			if !errors.Is(err, lock.ErrLockedByOtherPR) {
+				slog.ErrorContext(ctx, "releasing lock on PR close", "owner", owner, "repo", repoName, "pr_number", prNumber, "lock_key", key, "error", err)
 			}
-			if running != nil {
-				// Released once that Operation ends, not now.
-				slog.InfoContext(ctx, "lock release on PR close pending: an operation is running", "lock_key", key, "pr_number", prNumber, "operation_id", running.ID, "operation", running.Operation)
-				unlocked = append(unlocked, fmt.Sprintf("%s (released once its running %s finishes)", project.Name, running.Operation))
-				continue
-			}
-			if tr.Released {
-				slog.InfoContext(ctx, "lock released on PR close", "lock_key", key, "pr_number", prNumber)
-				unlocked = append(unlocked, project.Name)
-			}
+			continue
+		}
+		if running != nil {
+			// Released once that Operation ends, not now.
+			slog.InfoContext(ctx, "lock release on PR close pending: an operation is running", "lock_key", key, "pr_number", prNumber, "operation_id", running.ID, "operation", running.Operation)
+			unlocked = append(unlocked, fmt.Sprintf("%s (released once its running %s finishes)", h.name, running.Operation))
+			continue
+		}
+		if tr.Released {
+			slog.InfoContext(ctx, "lock released on PR close", "lock_key", key, "pr_number", prNumber)
+			unlocked = append(unlocked, h.name)
 		}
 	}
 

@@ -17,11 +17,18 @@ new work gets a name, never a number.
 
 Nothing is queued; the next is picked from the open changes below.
 
+To confirm in the pilot, each removed once confirmed:
+
+- `fix-lock-release-on-close` (archived 2026-12-16): after deploying,
+  reopen and close each closed pull request still holding a Lock. Then
+  merge a pull request that holds a Project's Lock and moves that
+  Project's directory: the close comment lists the Project under its
+  old name, and another pull request can plan it.
+
 ## Open changes
 
 | Change | What it does | Depends on | Stage |
 |---|---|---|---|
-| [`fix-lock-release-on-close`](changes/fix-lock-release-on-close/) | closing a pull request releases every Lock it holds, whatever its configuration | | specs |
 | [`fix-invalid-config-check-on-comment`](changes/fix-invalid-config-check-on-comment/) | a comment that finds an invalid `turnip.yaml` marks the `turnip` check, as a push does | | proposal |
 | [`helmfile-hook-policy`](changes/helmfile-hook-policy/) | an operator setting that refuses helmfiles declaring hooks | | proposal |
 | [`operation-scheduling`](changes/operation-scheduling/) | a cap on how many Operations run at once, with a fair queue, and per-Project dependencies that order applies | `fix-invalid-config-check-on-comment` | proposal |
@@ -44,7 +51,7 @@ depend on is complete.
 | `refuse-executable-arguments` | a comment's trailing arguments cannot choose the binary the Runner runs | | archived Slice 22 |
 | `live-operation-output` | watch a plan or apply while it runs, from its first line, however late the viewer arrives | | archived Slice 26; the full log, never capped: every line in a Redis stream per Operation, purged by a TTL (supersedes the archived entry's capped stream, 2026-10-09); the Runner already streams every line and `fix-output-order` keeps it lossless; the replay after a broken stream (today the last 256 KiB) must resume from the last line stored |
 | `stored-operation-output` | an operator opts into blob storage (S3, a GCS bucket, Azure Blob), and a finished Operation's log is flushed there at once, kept by the bucket's own lifecycle rules, and linked from the comment through turnip's UI | `live-operation-output` | written by the Server, never the Runner, which runs pull request code; who may read it is the same question `live-operation-output` raises |
-| `lock-overview` | every held Lock on one page, releasable from there | `fix-lock-release-on-close` | archived Slice 28 |
+| `lock-overview` | every held Lock on one page, releasable from there | | archived Slice 28 |
 | `runner-pod-placement` | node selectors and tolerations for Runner Pods | | archived Slice 31 |
 | `runner-pod-disruption` | nothing evicts a Runner partway through | `runner-pod-resources` | archived Slice 41 |
 | `runner-workspace-volume` | an ephemeral volume for a heavy workspace | `runner-pod-resources` | archived Slice 42 |
