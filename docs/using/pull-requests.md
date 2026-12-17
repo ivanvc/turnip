@@ -171,10 +171,13 @@ again once the first finishes. Another pull request is kept out by the
 lock as always: its plan waits on the lock, and its apply is refused for
 holding no lock.
 
-A plan refused this way, automatic or commented, gets a `queued` check,
-and the project counts as not planned on that commit, so a push while an
-operation runs leaves the new head blocked in the `turnip` check until
-it is planned. Re-plan once the running operation finishes.
+A plan refused this way, automatic or commented, creates no check of its
+own. When it is refused on a newer commit than the running operation's,
+such as after a push while the operation runs, the project counts as not
+planned on that commit, so the new head stays blocked until it is
+planned. Re-plan once the running operation finishes. A plan commented on
+the same commit the operation runs at leaves the `turnip` check as it
+was, and the running operation's result updates it.
 
 ### What releases a lock
 
@@ -244,7 +247,10 @@ Details worth knowing:
   means in progress (or "Expected", before anything on the pull request
   has been applied), with the summary listing the project as `` `web`:
   not planned, locked by PR #5 ``. A plan refused because an operation is
-  running shows `` `web`: not planned, apply running `` the same way. A refused override is different:
+  running on an older commit (a push while it runs) shows
+  `` `web`: not planned, apply running `` the same way, once the check is
+  published on the new commit; a refusal on the commit the operation runs
+  at leaves `turnip` as it was. A refused override is different:
   changing `turnip.yaml` fixes it, so it is red here and on the project's
   own check.
 - **Whether a no-change plan needs an apply depends on the tool.** A plan

@@ -89,8 +89,15 @@ running for this project; try again once it finishes `` (with `diff`, or
 the tool's other operation, in place of `apply`). A plan, automatic or
 commented, refused this way creates no check of its own (on the same
 commit, it would hide the running operation's check, since GitHub shows
-the most recent check run of a name), and the `turnip` check shows the
-project as `not planned, apply running`.
+the most recent check run of a name).
+
+What the `turnip` check shows depends on the commit. A refusal on a newer
+commit than the running operation's (a push while it runs) records the
+project as `not planned, apply running`, so the new head cannot merge
+before it is planned. The `turnip` check lists that once it is published
+on the commit; until then GitHub shows a required `turnip` as "Expected".
+A plan commented on the same commit the operation runs at leaves `turnip`
+as it was: that operation sets the project's result when it finishes.
 
 Only one operation runs for a project at a time, and turnip does not
 queue the second (another pull request is kept out by the lock, as
