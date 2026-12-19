@@ -192,6 +192,17 @@ type ProjectResult struct {
 	// keeps this package correct when that lifecycle changes.
 	Locked bool
 
+	// LockReleased reports whether this result's transition, as confirmed
+	// by the lock manager, released the Project's Lock. It is not derivable
+	// from !Locked: a result whose Lock was already gone released nothing.
+	// The footer's "released" sentence names the results that set it.
+	LockReleased bool
+
+	// closed is set by BuildConsolidatedComment from PullRequestLocks.Closed
+	// so the section builders can withhold commands without a parameter on
+	// each.
+	closed bool
+
 	// BlockedBy identifies the pull request whose Lock refused this
 	// Operation. Nil unless the Operation was rejected for that reason.
 	BlockedBy *BlockingPullRequest
@@ -245,4 +256,28 @@ func (c ChangeCounts) Total() int {
 // refused an Operation. The comment names it as #N, which GitHub links.
 type BlockingPullRequest struct {
 	Number int
+}
+
+// PullRequestLocks is what the footer needs to know about the whole pull
+// request, read when the comment is posted.
+type PullRequestLocks struct {
+	// Closed reports the pull request is closed: no section or footer
+	// offers a command, and the footer uses the closed sentences.
+	Closed bool
+	// Known reports the repository's Locks were read. When false, the
+	// footer speaks only for the comment's own Projects.
+	Known bool
+	// Held is every Lock the pull request holds, in Project name order.
+	Held []HeldLock
+}
+
+// HeldLock is one Lock the pull request holds.
+type HeldLock struct {
+	// Project is the Project's name.
+	Project string
+	// Scoped reports its stored plan was made with arguments.
+	Scoped bool
+	// ReleasedAfter is the running Operation a close is waiting on, such
+	// as "apply"; empty when no close is waiting.
+	ReleasedAfter string
 }

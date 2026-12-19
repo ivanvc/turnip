@@ -89,6 +89,14 @@ If a closed pull request still holds a lock, reopen it and close it
 again: the close releases every lock it holds. Wait for any checks the
 reopen starts before closing.
 
+An operation that was already running when the pull request closed still
+posts its results when it finishes. That comment offers no command, and
+it ends by saying whether the pull request still holds a lock:
+`This pull request is closed and holds no locks.`, or `This pull request
+is closed.` followed by which locks are released once a running operation
+finishes, and, for any lock the close could not release, `Reopen and close
+the pull request to release it.`
+
 On a pull request closed *without* merging there is a second reason.
 turnip merges the base branch into the head commit before running, so
 `diff` followed by `apply` there would deploy precisely the changes
@@ -137,7 +145,11 @@ refused and asks for a fresh plan. That happens in three situations:
 
 turnip says so in the comment each time, and says which of these it was.
 A lock that is still held is always listed in the comment's footer with
-`/turnip unlock` offered, including after a timeout.
+`/turnip unlock` offered, including after a timeout. The footer speaks for
+the whole pull request, not only for the projects in that comment: it
+lists every lock the pull request holds, from any comment, and the locks
+the comment's results released. On a closed pull request the footer
+offers no command.
 
 **Pushing a commit does not make a stored plan unusable by itself.**
 Automatic plans re-plan the projects the push matches, which supersedes
@@ -408,9 +420,13 @@ applying replays that scope rather than covering the whole project.
 
 Only the commands that actually apply are shown: a project that failed
 is never offered an apply, and unlock appears only where this PR is
-holding a lock. The comment closes by naming the projects this PR has
-locked, with `/turnip apply` and `/turnip unlock` for acting on all of
-them at once.
+holding a lock. The comment closes by naming every project this PR holds
+a lock on, whether or not the comment carries that project, and the ones
+its results released, for example ``This pull request released its lock on
+`web`. It still holds a lock on `api` until applied or released.`` While a
+lock is held, `/turnip apply` and `/turnip unlock` follow, for acting on
+all of them at once. On a closed pull request the comment offers no
+command.
 
 A plan holds each project's lock until it is applied or released, which
 is what stops another PR planning the same project underneath you.

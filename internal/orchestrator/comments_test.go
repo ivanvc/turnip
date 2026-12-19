@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/turnip-sh/turnip/internal/github"
+	"github.com/turnip-sh/turnip/internal/lock"
 )
 
 // fakeCommentClient is a minimal github.GitHubClient for comments.go's
@@ -20,6 +21,9 @@ type fakeCommentClient struct {
 	minimizeErr    error
 	nextNodeIDSeq  int
 	postCommentErr error
+	prClosed       bool
+	getPRErr       error
+	getPRCalls     int
 }
 
 func (f *fakeCommentClient) PostComment(ctx context.Context, owner, repo string, prNumber int, body string) (*github.PostedComment, error) {
@@ -29,6 +33,14 @@ func (f *fakeCommentClient) PostComment(ctx context.Context, owner, repo string,
 	f.posted = append(f.posted, body)
 	f.nextNodeIDSeq++
 	return &github.PostedComment{ID: int64(f.nextNodeIDSeq), NodeID: "node-" + string(rune('a'+f.nextNodeIDSeq-1))}, nil
+}
+
+func (f *fakeCommentClient) GetPullRequest(ctx context.Context, owner, repo string, prNumber int) (*github.PullRequest, error) {
+	f.getPRCalls++
+	if f.getPRErr != nil {
+		return nil, f.getPRErr
+	}
+	return &github.PullRequest{Number: prNumber, Open: !f.prClosed}, nil
 }
 
 func (f *fakeCommentClient) MinimizeComment(ctx context.Context, nodeID string) error {
@@ -48,6 +60,7 @@ func testCommentsOrchestrator(t *testing.T, minimizeFlag bool) (*Orchestrator, *
 		records:                      newRecordStore(client),
 		triggers:                     newTriggerStore(client),
 		redis:                        client,
+		locks:                        &fakeLockManager{},
 		minimizeOutdatedPlanComments: minimizeFlag,
 	}
 	return o, &fakeCommentClient{}
@@ -160,4 +173,71 @@ func TestPostResults_UsesConfiguredPartCap(t *testing.T) {
 	o.maxCommentsPerProject = 3
 	o.postResults(context.Background(), client, testRepo, 42, results)
 	require.Len(t, client.posted, 2)
+}
+
+// openPullRequest is the pull request a fake client reports by default:
+// open, so a results comment keeps the commands it offers.
+func openPullRequest(prNumber int) *github.PullRequest {
+	return &github.PullRequest{Number: prNumber, Open: true}
+}
+
+func (f *fakePRClient) GetPullRequest(ctx context.Context, owner, repo string, prNumber int) (*github.PullRequest, error) {
+	return openPullRequest(prNumber), nil
+}
+
+func TestPostResults_ReadsPullRequestOncePerTrigger(t *testing.T) {
+	o, client := testCommentsOrchestrator(t, false)
+	locks := o.locks.(*fakeLockManager)
+	listings := 0
+	locks.listLocksFunc = func(context.Context, string) ([]lock.ListedLock, error) {
+		listings++
+		return nil, nil
+	}
+	results := []github.ProjectResult{
+		{ProjectName: "helm-a", Tool: "helmfile", Operation: "diff", Success: true},
+		{ProjectName: "helm-b", Tool: "helmfile", Operation: "apply", Success: true},
+	}
+
+	o.postResults(context.Background(), client, testRepo, 42, results)
+
+	require.Len(t, client.posted, 2, "a plan comment and an apply comment")
+	assert.Equal(t, 1, client.getPRCalls)
+	assert.Equal(t, 1, listings)
+}
+
+func TestPostResults_FailedStateReadRendersOpen(t *testing.T) {
+	results := []github.ProjectResult{{ProjectName: "helm-a", Tool: "helmfile", Operation: "diff", Success: true}}
+
+	o, open := testCommentsOrchestrator(t, false)
+	o.postResults(context.Background(), open, testRepo, 42, results)
+	require.Len(t, open.posted, 1)
+
+	o, failing := testCommentsOrchestrator(t, false)
+	failing.getPRErr = errors.New("boom")
+	o.postResults(context.Background(), failing, testRepo, 42, results)
+	require.Len(t, failing.posted, 1)
+	assert.Equal(t, open.posted[0], failing.posted[0], "an unreadable state renders as open")
+
+	o, closed := testCommentsOrchestrator(t, false)
+	closed.prClosed = true
+	o.postResults(context.Background(), closed, testRepo, 42, results)
+	require.Len(t, closed.posted, 1)
+	assert.NotEqual(t, open.posted[0], closed.posted[0], "a closed pull request renders differently")
+}
+
+func TestPostResults_FailedListingFootersFromOwnResults(t *testing.T) {
+	results := []github.ProjectResult{{ProjectName: "helm-a", Tool: "helmfile", Operation: "diff", Success: true}}
+
+	o, base := testCommentsOrchestrator(t, false)
+	o.postResults(context.Background(), base, testRepo, 42, results)
+	require.Len(t, base.posted, 1)
+
+	o, failing := testCommentsOrchestrator(t, false)
+	o.locks.(*fakeLockManager).listLocksFunc = func(context.Context, string) ([]lock.ListedLock, error) {
+		return nil, errors.New("redis down")
+	}
+	o.postResults(context.Background(), failing, testRepo, 42, results)
+
+	require.Len(t, failing.posted, 1, "the comment is still posted")
+	assert.Equal(t, base.posted[0], failing.posted[0], "the footer speaks for the comment's own results")
 }

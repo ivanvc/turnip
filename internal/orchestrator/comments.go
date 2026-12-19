@@ -18,14 +18,43 @@ import (
 // be reported twice.
 func (o *Orchestrator) postResults(ctx context.Context, client github.GitHubClient, repo github.Repository, prNumber int, results []github.ProjectResult, notices ...string) {
 	planResults, applyResults := o.partitionByKind(results)
+	pr := o.readPullRequestLocks(ctx, client, repo, prNumber)
 
 	if len(planResults) > 0 {
-		o.postPlanResults(ctx, client, repo, prNumber, planResults, notices...)
+		o.postPlanResults(ctx, client, repo, prNumber, planResults, pr, notices...)
 		notices = nil
 	}
 	if len(applyResults) > 0 {
-		o.postApplyResults(ctx, client, repo, prNumber, applyResults, notices...)
+		o.postApplyResults(ctx, client, repo, prNumber, applyResults, pr, notices...)
 	}
+}
+
+// readPullRequestLocks reads, once per trigger, what the footer needs to
+// know about the whole pull request: whether it is closed and which
+// Locks it holds. A failed state read renders as open, and a failed
+// listing leaves Known false so the footer speaks only for the comment's
+// own results. Each failure is logged and the comment is still posted.
+func (o *Orchestrator) readPullRequestLocks(ctx context.Context, client github.GitHubClient, repo github.Repository, prNumber int) github.PullRequestLocks {
+	var pr github.PullRequestLocks
+	if got, err := client.GetPullRequest(ctx, repo.Owner, repo.Name, prNumber); err != nil {
+		slog.ErrorContext(ctx, "reading pull request state for results comment", "owner", repo.Owner, "repo", repo.Name, "pr_number", prNumber, "error", err)
+	} else if got != nil {
+		pr.Closed = !got.Open
+	}
+	held, err := o.listHeldLocks(ctx, repo.Owner, repo.Name, prNumber)
+	if err != nil {
+		slog.ErrorContext(ctx, "listing locks for results comment", "owner", repo.Owner, "repo", repo.Name, "pr_number", prNumber, "error", err)
+		return pr
+	}
+	pr.Known = true
+	for _, h := range held {
+		hl := github.HeldLock{Project: h.name, Scoped: len(h.status.PlanArgs) > 0}
+		if h.status.ReleasePending && h.status.Running != nil {
+			hl.ReleasedAfter = h.status.Running.Operation
+		}
+		pr.Held = append(pr.Held, hl)
+	}
+	return pr
 }
 
 // partitionByKind splits results into plan-kind (Operation equals that
@@ -50,7 +79,7 @@ func (o *Orchestrator) isPlanResult(r github.ProjectResult) bool {
 	return ok && p.GetPlanOperation() == r.Operation
 }
 
-func (o *Orchestrator) postPlanResults(ctx context.Context, client github.GitHubClient, repo github.Repository, prNumber int, results []github.ProjectResult, notices ...string) {
+func (o *Orchestrator) postPlanResults(ctx context.Context, client github.GitHubClient, repo github.Repository, prNumber int, results []github.ProjectResult, pr github.PullRequestLocks, notices ...string) {
 	if o.minimizeOutdatedPlanComments {
 		if rec, err := o.records.GetPlanCommentRecord(ctx, repo.Owner, repo.Name, prNumber); err != nil {
 			slog.ErrorContext(ctx, "reading plan comment record", "owner", repo.Owner, "repo", repo.Name, "pr_number", prNumber, "error", err)
@@ -69,7 +98,7 @@ func (o *Orchestrator) postPlanResults(ctx context.Context, client github.GitHub
 		// Requirement 10.6. No fallback scan is performed.
 	}
 
-	bodies := github.BuildConsolidatedComment(results, o.maxParts(), notices...)
+	bodies := github.BuildConsolidatedComment(results, pr, o.maxParts(), notices...)
 	nodeIDs := postBodies(ctx, client, repo, prNumber, bodies)
 
 	if o.minimizeOutdatedPlanComments {
@@ -83,8 +112,8 @@ func (o *Orchestrator) postPlanResults(ctx context.Context, client github.GitHub
 // never updated in place (Requirement 10.7): an apply is a permanent
 // record of what happened to real infrastructure, not a superseded
 // prediction the way an older plan is.
-func (o *Orchestrator) postApplyResults(ctx context.Context, client github.GitHubClient, repo github.Repository, prNumber int, results []github.ProjectResult, notices ...string) {
-	bodies := github.BuildConsolidatedComment(results, o.maxParts(), notices...)
+func (o *Orchestrator) postApplyResults(ctx context.Context, client github.GitHubClient, repo github.Repository, prNumber int, results []github.ProjectResult, pr github.PullRequestLocks, notices ...string) {
+	bodies := github.BuildConsolidatedComment(results, pr, o.maxParts(), notices...)
 	postBodies(ctx, client, repo, prNumber, bodies)
 }
 

@@ -254,11 +254,12 @@ func (o *Orchestrator) finalizeSwept(ctx context.Context, operationID string, re
 		slog.ErrorContext(ctx, "applying lock event for swept operation", "operation_id", operationID, "event", string(ev), "error", err)
 	case tr.Released:
 		pr.Locked = false
-		pr.LockNote = lockNoteFor(ev, tr)
+		pr.LockReleased = true
+		pr.LockNote = lockNoteFor(ev, tr, rec.Operation)
 	case tr.From == "":
 		pr.Locked = false
 	default:
-		pr.LockNote = lockNoteFor(ev, tr)
+		pr.LockNote = lockNoteFor(ev, tr, rec.Operation)
 	}
 
 	client := o.installationClient(rec.InstallationID)

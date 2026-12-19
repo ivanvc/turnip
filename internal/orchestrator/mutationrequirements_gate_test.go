@@ -35,6 +35,10 @@ type gateClient struct {
 	reviewCalls int
 	prCalls     int
 	checkRuns   int
+	// jobStarted reports a Runner job exists. The gate decides before any
+	// job is created, and the results comment reads the pull request after
+	// it, so only reads made before it count as the gate's.
+	jobStarted func() bool
 }
 
 func (c *gateClient) ListReviews(context.Context, string, string, int) ([]github.Review, error) {
@@ -45,9 +49,11 @@ func (c *gateClient) ListReviews(context.Context, string, string, int) ([]github
 }
 
 func (c *gateClient) GetPullRequest(ctx context.Context, owner, repo string, prNumber int) (*github.PullRequest, error) {
-	c.mu.Lock()
-	c.prCalls++
-	c.mu.Unlock()
+	if c.jobStarted == nil || !c.jobStarted() {
+		c.mu.Lock()
+		c.prCalls++
+		c.mu.Unlock()
+	}
 	return c.fakeCommentEventClient.GetPullRequest(ctx, owner, repo, prNumber)
 }
 
@@ -158,6 +164,7 @@ func newGateFixture(t *testing.T, turnipYAML string, mergeable *bool, reviews ..
 		reviews:     reviews,
 		permissions: map[string]string{"bob": "write"},
 	}
+	client.jobStarted = func() bool { return o.jobs.(*fakeJobCreator).createCount() > 0 }
 	return gateFixture{o: o, client: client, locks: locks, jobs: o.jobs.(*fakeJobCreator), waits: &waits}
 }
 
@@ -347,7 +354,7 @@ func TestMutationRequirementsGate_NoWritePermissionRefusedFirst(t *testing.T) {
 	}, 2*time.Second, 10*time.Millisecond, "refused as today")
 	reviews, prs, _ := f.client.counts()
 	assert.Zero(t, reviews, "reviews are never listed")
-	assert.Equal(t, 1, prs, "and mergeability is never retried")
+	assert.Equal(t, 2, prs, "the handler's read and the refusal comment's own, so mergeability is never retried")
 	assert.Empty(t, *f.waits)
 	assert.Empty(t, refusals(f.client.postedComments()))
 	assert.Zero(t, f.jobs.createCount())

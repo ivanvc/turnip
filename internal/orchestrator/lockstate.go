@@ -60,7 +60,13 @@ func (o *Orchestrator) lockEventFor(rec *OperationRecord, success bool, changes 
 // The message belongs to the *edge*, not to the state arrived at: several
 // edges end in StatePlanStale for different causes, and "this plan is
 // stale" tells an author nothing they can act on.
-func lockNoteFor(ev lock.Event, tr lock.Transition) string {
+//
+// A release a close was waiting on says so, naming the Operation that ran
+// past the close, ahead of the event's own rows.
+func lockNoteFor(ev lock.Event, tr lock.Transition, operation string) string {
+	if tr.ByClose {
+		return "Lock released: the pull request was closed while this " + operation + " ran. This project is free for another pull request to plan against."
+	}
 	if tr.Released {
 		switch ev {
 		case lock.EventPlanFailed:
@@ -69,8 +75,6 @@ func lockNoteFor(ev lock.Event, tr lock.Transition) string {
 			return "Lock released: the plan found nothing to apply. This project is free for another pull request to plan against."
 		case lock.EventMutatingSucceeded:
 			return "Lock released: the operation completed. This project is free for another pull request to plan against."
-		default:
-			return "Lock released. This project is free for another pull request to plan against."
 		}
 	}
 

@@ -3,6 +3,7 @@ package github
 import (
 	"fmt"
 	"html"
+	"slices"
 	"strings"
 	"unicode/utf8"
 )
@@ -28,11 +29,13 @@ const minReserve = 128
 // (global Requirements 10.2 and 17.3, amended for this).
 // maxPartsPerProject caps how many parts one Project's output may take;
 // output that would need more is cut at the start (see splitDetailSection).
+// pr says whether the pull request is closed and which Locks it holds; the
+// footer and the sections' commands follow it.
 // notices are command-level caveats — a selector that matched nothing —
 // rendered as a GitHub warning alert above the verdict, because they
 // change how the verdict should be read. They are variadic so that the
 // many callers with nothing to say stay unchanged.
-func BuildConsolidatedComment(results []ProjectResult, maxPartsPerProject int, notices ...string) []string {
+func BuildConsolidatedComment(results []ProjectResult, pr PullRequestLocks, maxPartsPerProject int, notices ...string) []string {
 	if len(results) == 0 {
 		return nil
 	}
@@ -40,11 +43,12 @@ func BuildConsolidatedComment(results []ProjectResult, maxPartsPerProject int, n
 	// head is what opens the first body: the notice alert, when there is
 	// one, followed by the verdict line it qualifies.
 	head := buildNoticeBlock(notices) + buildVerdictLine(results)
-	footer := buildFooter(results)
+	footer := buildFooter(results, pr)
 	reserve := reserveFor(head, footer)
 
 	var pieces []section
 	for _, r := range results {
+		r.closed = pr.Closed
 		pieces = append(pieces, splitDetailSection(r, reserve, maxPartsPerProject)...)
 	}
 
@@ -565,39 +569,140 @@ func changeCount(n int) string {
 	return fmt.Sprintf("%d changes", n)
 }
 
-// buildFooter closes the comment with what applies to the whole run: the
-// Locks this pull request now holds, and the commands that act on all
-// Projects at once. Empty when no Lock is held, so a run that locked
-// nothing says nothing about locks.
-func buildFooter(results []ProjectResult) string {
-	var locked []string
-	for _, r := range results {
-		if r.Locked {
-			locked = append(locked, "`"+r.ProjectName+"`")
+// buildFooter closes the comment with what applies to the whole pull
+// request: the Locks it holds, the ones this comment's results released,
+// and the commands that act on all Projects at once. Empty when nothing is
+// held and nothing was released, so a run that touched no Lock says
+// nothing about locks.
+//
+// With pr.Known false the Locks of other Projects are unknown, so the
+// footer speaks only for the comment's own results and claims nothing
+// about any other Lock.
+func buildFooter(results []ProjectResult, pr PullRequestLocks) string {
+	held := slices.Clone(pr.Held)
+	if !pr.Known {
+		held = nil
+		for _, r := range results {
+			if r.Locked {
+				held = append(held, HeldLock{Project: r.ProjectName, Scoped: len(r.ScopeArgs) > 0})
+			}
 		}
 	}
-	if len(locked) == 0 {
-		return ""
+	slices.SortFunc(held, func(a, b HeldLock) int { return strings.Compare(a.Project, b.Project) })
+
+	if pr.Closed {
+		return closedFooter(held, pr.Known)
 	}
 
-	body := fmt.Sprintf("This pull request holds locks on %s until applied or released.",
-		strings.Join(locked, ", "))
+	var released []string
+	for _, r := range results {
+		if r.LockReleased {
+			released = append(released, r.ProjectName)
+		}
+	}
+	slices.Sort(released)
 
-	// Where a locked Project's plan recorded arguments, applying replays
-	// that scope rather than covering the whole Project — which the counts
+	heldNames := make([]string, len(held))
+	for i, h := range held {
+		heldNames[i] = h.Project
+	}
+
+	var body string
+	switch {
+	case len(held) == 0 && len(released) == 0:
+		return ""
+	case len(held) == 0 && pr.Known:
+		return fmt.Sprintf("This pull request released its %s on %s and holds no other locks.",
+			lockWord(len(released)), nameList(released))
+	case len(held) == 0:
+		return fmt.Sprintf("This pull request released its %s on %s.", lockWord(len(released)), nameList(released))
+	case len(released) == 0:
+		body = fmt.Sprintf("This pull request holds %s on %s until applied or released.",
+			aLock(len(held)), nameList(heldNames))
+	default:
+		body = fmt.Sprintf("This pull request released its %s on %s. It still holds %s on %s until applied or released.",
+			lockWord(len(released)), nameList(released), aLock(len(held)), nameList(heldNames))
+	}
+
+	// Where a held Project's plan recorded arguments, applying replays
+	// that scope rather than covering the whole Project, which the counts
 	// above do not say on their own.
 	//
 	// Said in prose, never as a command carrying the arguments: a mutating
 	// Operation that supplies its own is refused, so such a suggestion
 	// would be offering something turnip rejects.
-	for _, r := range results {
-		if r.Locked && len(r.ScopeArgs) > 0 {
+	for _, h := range held {
+		if h.Scoped {
 			body += "\nApplying replays the scope each plan recorded, which may be narrower than the whole project."
 			break
 		}
 	}
 
 	return body + "\n`/turnip apply` or `/turnip unlock`"
+}
+
+// closedFooter is the footer of a comment posted on a closed pull
+// request: it offers no command and no replay sentence.
+func closedFooter(held []HeldLock, known bool) string {
+	if len(held) == 0 {
+		if known {
+			return "This pull request is closed and holds no locks."
+		}
+		return "This pull request is closed."
+	}
+
+	var pending, kept []string
+	var op string
+	for _, h := range held {
+		if h.ReleasedAfter != "" {
+			pending = append(pending, h.Project)
+			op = h.ReleasedAfter
+		} else {
+			kept = append(kept, h.Project)
+		}
+	}
+
+	body := "This pull request is closed."
+	switch len(pending) {
+	case 0:
+	case 1:
+		body += fmt.Sprintf(" Its lock on %s is released once its running %s finishes.", nameList(pending), op)
+	default:
+		body += fmt.Sprintf(" Its locks on %s are released once their running operations finish.", nameList(pending))
+	}
+	switch len(kept) {
+	case 0:
+	case 1:
+		body += fmt.Sprintf(" It still holds a lock on %s. Reopen and close the pull request to release it.", nameList(kept))
+	default:
+		body += fmt.Sprintf(" It still holds locks on %s. Reopen and close the pull request to release them.", nameList(kept))
+	}
+	return body
+}
+
+// nameList writes Project names in code, comma separated.
+func nameList(names []string) string {
+	quoted := make([]string, len(names))
+	for i, n := range names {
+		quoted[i] = "`" + n + "`"
+	}
+	return strings.Join(quoted, ", ")
+}
+
+// lockWord is "lock" for one Project and "locks" for several.
+func lockWord(n int) string {
+	if n == 1 {
+		return "lock"
+	}
+	return "locks"
+}
+
+// aLock is "a lock" for one Project and "locks" for several.
+func aLock(n int) string {
+	if n == 1 {
+		return "a lock"
+	}
+	return "locks"
 }
 
 // buildDetailSectionPart renders one self-contained <details> piece
@@ -725,6 +830,11 @@ func ScopeText(args []string) string {
 // one, since the names are per-tool and this package has no Plugin
 // registry to ask.
 func nextSteps(r ProjectResult) string {
+	// turnip refuses every command on a closed pull request, so a section
+	// posted after the close offers none.
+	if r.closed {
+		return ""
+	}
 	var lines []string
 
 	// An unregistered tool leaves both names empty, so it is never taken

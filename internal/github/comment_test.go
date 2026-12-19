@@ -19,7 +19,7 @@ func TestBuildConsolidatedComment_SingleBody(t *testing.T) {
 		{ProjectName: "k8s-apps", Operation: "diff", Success: false, Output: "1 changed release"},
 	}
 
-	bodies := BuildConsolidatedComment(results, testMaxParts)
+	bodies := BuildConsolidatedComment(results, PullRequestLocks{}, testMaxParts)
 	require.Len(t, bodies, 1)
 
 	body := bodies[0]
@@ -46,7 +46,7 @@ func TestBuildConsolidatedComment_SplitsAcrossBodiesWhenOverLimit(t *testing.T) 
 		})
 	}
 
-	bodies := BuildConsolidatedComment(results, testMaxParts)
+	bodies := BuildConsolidatedComment(results, PullRequestLocks{}, testMaxParts)
 	require.Greater(t, len(bodies), 1, "want more than 1 body for oversized content")
 
 	for i, body := range bodies {
@@ -99,7 +99,7 @@ func TestBuildConsolidatedComment_SplitsOversizedSingleOutputAcrossBodies(t *tes
 		{ProjectName: "huge", Operation: "plan", Success: true, Output: output},
 	}
 
-	bodies := BuildConsolidatedComment(results, testMaxParts)
+	bodies := BuildConsolidatedComment(results, PullRequestLocks{}, testMaxParts)
 	require.Greater(t, len(bodies), 1, "want the oversized output split across multiple bodies")
 
 	var reassembled strings.Builder
@@ -248,7 +248,7 @@ func TestKeptStart(t *testing.T) {
 }
 
 func TestBuildConsolidatedComment_EmptyResults(t *testing.T) {
-	bodies := BuildConsolidatedComment(nil, testMaxParts)
+	bodies := BuildConsolidatedComment(nil, PullRequestLocks{}, testMaxParts)
 	assert.Nil(t, bodies)
 }
 
@@ -367,7 +367,7 @@ func TestBuildConsolidatedComment_UnlockOnlyWhereALockIsHeld(t *testing.T) {
 
 	assert.Contains(t, bodies[0], "/turnip unlock held")
 	assert.NotContains(t, bodies[0], "/turnip unlock free")
-	assert.Contains(t, bodies[0], "holds locks on `held`")
+	assert.Contains(t, bodies[0], "holds a lock on `held`")
 	assert.NotContains(t, bodies[0], "`free`,", "the footer names only locked Projects")
 }
 
@@ -709,8 +709,8 @@ func TestBuildConsolidatedComment_FooterIsScopeAware(t *testing.T) {
 		Locked: true,
 	}}
 
-	withScope := BuildConsolidatedComment(scoped, testMaxParts)[0]
-	withoutScope := BuildConsolidatedComment(unscoped, testMaxParts)[0]
+	withScope := BuildConsolidatedComment(scoped, PullRequestLocks{}, testMaxParts)[0]
+	withoutScope := BuildConsolidatedComment(unscoped, PullRequestLocks{}, testMaxParts)[0]
 
 	assert.Contains(t, withScope, "replays the scope")
 	assert.NotContains(t, withoutScope, "replays the scope",
@@ -742,7 +742,7 @@ func TestBuildConsolidatedComment_ScopeMarkerIsPerProject(t *testing.T) {
 const testMaxParts = 1000
 
 func buildForTest(results []ProjectResult, notices ...string) []string {
-	return BuildConsolidatedComment(results, testMaxParts, notices...)
+	return BuildConsolidatedComment(results, PullRequestLocks{}, testMaxParts, notices...)
 }
 
 func partsOf(t *testing.T, pieces []section) string {
@@ -843,7 +843,7 @@ func TestSplitDetailSection_OutputThatFitsIsUntouched(t *testing.T) {
 func TestBuildConsolidatedComment_CapsOutputAtThreeComments(t *testing.T) {
 	bodies := BuildConsolidatedComment([]ProjectResult{
 		{ProjectName: "huge", Operation: "plan", Success: true, Output: numberedLines(500000)},
-	}, 3)
+	}, PullRequestLocks{}, 3)
 	assert.Len(t, bodies, 3)
 	assert.Contains(t, strings.Join(bodies, ""), " earlier lines omitted)")
 }
@@ -1117,7 +1117,7 @@ func TestBuildConsolidatedComment_LargeOutputReadsBackWithoutBrokenLines(t *test
 		maxParts int
 	}{{"default cap", testMaxParts}, {"raised cap", 60}} {
 		t.Run(tc.name, func(t *testing.T) {
-			bodies := BuildConsolidatedComment(results, tc.maxParts)
+			bodies := BuildConsolidatedComment(results, PullRequestLocks{}, tc.maxParts)
 			require.NotEmpty(t, bodies)
 			for i, body := range bodies {
 				assert.LessOrEqualf(t, utf8.RuneCountInString(body), maxCommentLength, "body %d", i)
@@ -1180,7 +1180,7 @@ func TestBuildConsolidatedComment_TinyPartBeforeAFullOneIsNotDropped(t *testing.
 		Output: strings.Repeat("x", 500000) + "\n",
 	}
 
-	bodies := BuildConsolidatedComment([]ProjectResult{r}, 2)
+	bodies := BuildConsolidatedComment([]ProjectResult{r}, PullRequestLocks{}, 2)
 
 	for i, body := range bodies {
 		assert.LessOrEqualf(t, len(body), maxCommentLength, "body %d", i)
@@ -1199,7 +1199,7 @@ func TestBuildConsolidatedComment_WideFencesStillFit(t *testing.T) {
 	for _, maxParts := range []int{1, 5} {
 		bodies := BuildConsolidatedComment([]ProjectResult{
 			{ProjectName: "web", Operation: "plan", Success: true, Output: output},
-		}, maxParts)
+		}, PullRequestLocks{}, maxParts)
 		for i, body := range bodies {
 			assert.LessOrEqualf(t, len(body), maxCommentLength, "cap %d body %d", maxParts, i)
 		}

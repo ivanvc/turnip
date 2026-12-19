@@ -46,6 +46,11 @@ type Transition struct {
 	From     LockState
 	To       LockState
 	Released bool
+
+	// ByClose is set when the Lock was released because a close was
+	// waiting on its Operation (ReleasePending), whatever the Operation
+	// reported. Every other transition leaves it false.
+	ByClose bool
 }
 
 // edge identifies one cell of the table.

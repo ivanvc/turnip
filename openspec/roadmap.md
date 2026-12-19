@@ -28,13 +28,18 @@ To confirm in the pilot, each removed once confirmed:
   comment `/turnip diff` twice on the same commit. The second comment's
   row says the diff is already running, `turnip` stays passed, and the
   first plan's result updates it.
+- `fix-results-after-close` (archived 2026-12-17): merge a pull request
+  while its diff runs. The close comment lists the project as released
+  once its running diff finishes, and the diff's results comment
+  carries `Lock released: the pull request was closed while this diff
+  ran.`, offers no command, and ends with `This pull request is closed
+  and holds no locks.`
 
 ## Open changes
 
 | Change | What it does | Depends on | Stage |
 |---|---|---|---|
 | [`fix-invalid-config-check-on-comment`](changes/fix-invalid-config-check-on-comment/) | a comment that finds an invalid `turnip.yaml` marks the `turnip` check, as a push does | | proposal |
-| [`fix-results-after-close`](changes/fix-results-after-close/) | a results comment posted after its pull request closed offers no command, and every results comment ends by naming the locks it released and every lock the pull request still holds | | tasks |
 | [`helmfile-hook-policy`](changes/helmfile-hook-policy/) | an operator setting that refuses helmfiles declaring hooks | | proposal |
 | [`operation-scheduling`](changes/operation-scheduling/) | a cap on how many Operations run at once, with a fair queue, and per-Project dependencies that order applies | `fix-invalid-config-check-on-comment` | proposal |
 | [`runner-pod-resources`](changes/runner-pod-resources/) | CPU, memory and ephemeral-storage sizes for every Runner Pod, each request equal to its limit, from the Server and (when permitted) `turnip.yaml`; a configurable start timeout for a node an autoscaler adds | | proposal |

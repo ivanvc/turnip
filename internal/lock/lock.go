@@ -232,6 +232,14 @@ type LockStatus struct {
 	// Running is the Operation running under the Lock, set only while its
 	// Operation Record exists.
 	Running *RunningOperation
+
+	// ReleasePending reports that a close is waiting on Running. It is
+	// only seen while the Operation is live: a read that finds a pending
+	// release with no live Operation deletes the Lock.
+	ReleasePending bool
+
+	// PlanArgs are the extra arguments the stored plan was scoped with.
+	PlanArgs []string
 }
 
 // ListedLock is one Lock found by ListLocks: the project key it is

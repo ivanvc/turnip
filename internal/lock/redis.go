@@ -72,6 +72,9 @@ func statusOf(d LockData, live *RunningOperation) LockStatus {
 		PlanSummary: d.PlanSummary,
 		State:       d.DecodedState(),
 		Running:     live,
+
+		ReleasePending: d.ReleasePending,
+		PlanArgs:       d.PlanArgs,
 	}
 }
 
@@ -209,7 +212,7 @@ func (m *RedisLockManager) Apply(ctx context.Context, projectKey string, prNumbe
 		if v.data.ReleasePending {
 			// A close is waiting on this Operation: its end releases the
 			// Lock, whatever it reports.
-			tr = Transition{From: from, Released: true}
+			tr = Transition{From: from, Released: true, ByClose: true}
 		} else {
 			var expected bool
 			tr, expected = ApplyEvent(from, ev)
@@ -269,7 +272,7 @@ func (m *RedisLockManager) EndOperation(ctx context.Context, projectKey string, 
 		var tr Transition
 		var next *LockData
 		if v.data.ReleasePending {
-			tr = Transition{From: v.data.DecodedState(), Released: true}
+			tr = Transition{From: v.data.DecodedState(), Released: true, ByClose: true}
 		} else {
 			n := *v.data
 			n.Running = nil

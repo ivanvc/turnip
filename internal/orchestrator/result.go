@@ -196,14 +196,15 @@ func (o *Orchestrator) HandleResult(ctx context.Context, operationID string, res
 		slog.ErrorContext(ctx, "applying lock event", "operation_id", operationID, "event", string(ev), "error", lockErr)
 	case tr.Released:
 		pr.Locked = false
-		pr.LockNote = lockNoteFor(ev, tr)
+		pr.LockReleased = true
+		pr.LockNote = lockNoteFor(ev, tr, rec.Operation)
 	case tr.From == "":
 		// No Lock existed. The pull request was closed while this
 		// Operation was in flight — a race, not a failure, and the result
 		// still has to reach the reader.
 		pr.Locked = false
 	default:
-		pr.LockNote = lockNoteFor(ev, tr)
+		pr.LockNote = lockNoteFor(ev, tr, rec.Operation)
 	}
 
 	pr = o.recordFinishedOutcome(ctx, client, rec, ev, pr)

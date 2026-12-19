@@ -30,7 +30,7 @@ const (
 // trailerLines returns the command lines of the section rendered for r.
 func trailerLines(t *testing.T, r github.ProjectResult) []string {
 	t.Helper()
-	bodies := github.BuildConsolidatedComment([]github.ProjectResult{r}, 3)
+	bodies := github.BuildConsolidatedComment([]github.ProjectResult{r}, github.PullRequestLocks{}, 3)
 	require.Len(t, bodies, 1)
 	var lines []string
 	for _, l := range strings.Split(bodies[0], "\n") {

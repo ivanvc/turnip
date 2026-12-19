@@ -204,7 +204,7 @@ func TestProperty_ConsolidatedCommentContainsAllProjectResults(t *testing.T) {
 		}
 
 		redisClient := newPropertyRedisClient(t)
-		o := &Orchestrator{plugins: testRegistry(), catalog: testCatalog(), records: newRecordStore(redisClient), triggers: newTriggerStore(redisClient), redis: redisClient}
+		o := &Orchestrator{locks: &fakeLockManager{}, plugins: testRegistry(), catalog: testCatalog(), records: newRecordStore(redisClient), triggers: newTriggerStore(redisClient), redis: redisClient}
 		fake := &fakeCommentClient{}
 
 		o.postResults(context.Background(), fake, testRepo, 42, results)

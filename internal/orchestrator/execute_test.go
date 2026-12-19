@@ -455,6 +455,22 @@ type fakeExecuteClient struct {
 	// obtaining one. Written from the same per-Target goroutines as the
 	// two above, and guarded for the same reason.
 	tokenScope github.TokenScope
+	// prClosed makes GetPullRequest report the pull request closed, and
+	// getPRErr makes the read fail. getPRCalls counts the reads, under mu.
+	prClosed   bool
+	getPRErr   error
+	getPRCalls int
+}
+
+func (f *fakeExecuteClient) GetPullRequest(ctx context.Context, owner, repo string, prNumber int) (*github.PullRequest, error) {
+	f.mu.Lock()
+	f.getPRCalls++
+	closed, err := f.prClosed, f.getPRErr
+	f.mu.Unlock()
+	if err != nil {
+		return nil, err
+	}
+	return &github.PullRequest{Number: prNumber, Open: !closed}, nil
 }
 
 func (f *fakeExecuteClient) CreateCheckRun(ctx context.Context, owner, repo string, opts github.CheckRunOptions) (int64, error) {

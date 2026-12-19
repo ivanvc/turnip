@@ -205,8 +205,9 @@ After applying an Operation's result or start timeout to the Lock, the Server SH
 | into `plan_stale` after a failed mutating command | `The stored plan is no longer valid: this operation failed part-way, so infrastructure may have changed since it was planned. Re-plan before retrying. The lock is still held, so no other pull request can act on this project meanwhile.` |
 | into `plan_stale` after a mutating command that did not start in time | `The stored plan is no longer valid: no result arrived, and the operation may still be running. Re-plan before retrying. The lock is still held.` |
 | a failed plan leaving `plan_stale` | `The plan failed, so the previously stored plan is still unusable. The lock is still held; a successful plan is required before applying.` |
+| released because the pull request closed while the Operation ran | ``Lock released: the pull request was closed while this <operation> ran. This project is free for another pull request to plan against.``, with `<operation>` the Operation's name, such as `diff` or `apply` |
 
-Every other transition SHALL carry no note. A timed-out Operation SHALL still report its Lock as held when it is.
+A Lock released because a close was waiting on its Operation (see "What releases a Lock") SHALL carry the close's note whatever the Operation reported, in place of any other row's. Every other transition SHALL carry no note. A timed-out Operation SHALL still report its Lock as held when it is.
 
 #### Scenario: A failed apply
 - **WHEN** an apply for `web` fails from `plan_ready`
@@ -219,6 +220,14 @@ Every other transition SHALL carry no note. A timed-out Operation SHALL still re
 #### Scenario: A plan that did not start in time
 - **WHEN** a plan's Runner never reports before the start timeout
 - **THEN** the comment still lists the Project as locked by this pull request
+
+#### Scenario: Closed while a plan runs
+- **WHEN** a pull request is closed while its `diff` for `web` runs, and the diff then succeeds with changes
+- **THEN** the comment shows `web` as not locked, with the note `Lock released: the pull request was closed while this diff ran. This project is free for another pull request to plan against.`
+
+#### Scenario: Closed while an apply fails
+- **WHEN** a pull request is closed while its apply for `web` runs, and the apply fails
+- **THEN** the comment shows `web` as not locked, with the "closed while this apply ran" note, not the "failed part-way" note
 
 ### Requirement: Results for a Lock that has moved on
 A result or timeout for a Project whose Lock no longer exists SHALL change nothing and SHALL still be reported, with the Project shown as not locked. A combination the transition table leaves unchanged SHALL change nothing. A result for a Lock now held by a different pull request SHALL change nothing and be logged as an error.
